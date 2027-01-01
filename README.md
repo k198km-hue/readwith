@@ -6,21 +6,37 @@ A patient voice reading coach for adults who never learned to read. Read a sente
 
 Built for the **Build the future with the Gemini API: New Year Virtual Hackathon** (Google DeepMind × Cerebral Valley, January 2027).
 
-**Live:** https://readwith.198km.workers.dev (Cloudflare Worker, free plan)
+**Live:** https://readwith.198km.workers.dev (Cloudflare Worker, free plan) · **v0.4.0** · **187 unit tests** · **MIT**
 
 > **Why.** About 750 million adults (UNESCO) lack basic literacy. Adults cannot go back to school, and most apps feel like a place where you are *tested* — so people stay away. Readwith is a quiet, three-minute daily practice that fits in one hand, hides in one tap, and never makes anyone feel small.
 
 ---
 
-## Project status
+## Demo video
 
-| Stage | What it is | State |
+A **103-second English walkthrough** (1920 × 1080, spoken narration with burned-in English captions) is linked on the hackathon submission form. It reaches the live app at **0:11** and covers, in order: the reading loop (listen → read aloud → Gemini coach), **Hide**, **Snap a sign / label**, privacy, and the architecture behind the free-tier fallback chain. An `.srt` caption file is included in the submission package.
+
+## For judges — a 60-second tour
+
+1. Open <https://readwith.198km.workers.dev> in a normal or incognito window — no login, no paywall, nothing to install.
+2. On Home, tap **Start reading** (or **Level & topic** to choose Level 1–5 and a topic). The paragraph is read aloud by your browser — **Listen** or **Slower** any time.
+3. Press the microphone (allow it once) and read the sentence aloud — up to 40 s, auto-stop. No microphone? Tap **Type the words** and type what you read.
+4. The coach card comes back from Gemini in a second or two: what it heard, how many words you read (re-counted on the server), one word to practise, one gentle tip.
+5. Tap **Hide** (top right) — the screen becomes a plain Notes page at once, and the microphone, any in-flight request and the speech stop. Tap again to come back.
+6. From Home tap **Snap a sign / label**, pick any photo of a sign, label or letter (JPEG / PNG / WebP) — one plain sentence and up to six words come back. Tap a word to hear it at 0.6×; **Save to My words** adds it in one tap.
+7. Free-tier limits are real and deliberate: 30 requests/hour per IP, 380 Gemini calls/day in total. When the budget is spent the app says so honestly (“The coach needs a short rest and will be back soon”) instead of inventing an answer.
+
+---
+
+## What is shipped (v0.4.0)
+
+| Area | What it is | State |
 | --- | --- | --- |
-| D1 | Repository, Vite + TypeScript SPA shell, Worker API (`POST /api/coach`) with the official `@google/genai` SDK, fallback chain, rate limit, budget, deterministic word recount, tests, live Gemini smoke test, **deployed live on Cloudflare Workers** | **Done** |
-| D2 | Real microphone loop: MediaRecorder + Web Audio → 16 kHz mono 16-bit PCM WAV (≤ 40 s, ≤ 1.5 MB) → live `/api/coach` → Gemini → coach card; live waveform + timer; three gentle failure screens (silence · too short · noisy/unclear) in EN · ES · KO; Hide/Esc ends the microphone at once; browser E2E on the live Worker | **Done** |
-| **D3 · D4 (v0.3.0)** | **Full session UX + the 100-paragraph bank + My words**: level & topic selection (with live counts), previous/next paragraph with position, gentle *three minutes done* card with a verified streak, My words with language filter, slow TTS per word, practise-done and remove — all local; **100 adult paragraphs** (EN 50 · KO 30 · ES 20 across 5 everyday topics and 5 levels), strict content validator, accessibility pass at 390 px / 1280 px, live E2E screenshots | **Done** |
-| **D6 (this commit, v0.4.0)** | **Multimodal: *Snap a sign / label*** — one photo → one plain summary + up to 6 everyday words (`word · meaning_simple · example_short`) through `POST /api/snap` on Gemini vision; browser canvas resize to ≤ 1024 px / JPEG 0.78 before sending; tap a word for 0.6× TTS, one-tap **Save to My words**; Hide/Esc aborts the request and discards the preview at once; photo never cached, stored or logged; EN · ES · KO; 187 unit tests | **Done** |
-| D5 | Reliability pass, offline/error states, secret scan in CI, privacy page polish | Planned |
+| **Reading loop** (D1 · D2) | Vite + TypeScript SPA shell, Worker API (`POST /api/coach`) on the official `@google/genai` SDK, fallback chain, rate limit, budget, deterministic word recount, real microphone loop (MediaRecorder + Web Audio → 16 kHz mono WAV), live waveform + timer, three gentle failure screens (silence · too short · noisy) in EN · ES · KO, Hide/Esc ends the microphone at once | **Done · live** |
+| **Session UX, 100-paragraph bank, My words** (D3 · D4) | Level & topic selection with live counts, previous/next with position, gentle *three minutes done* card with a verified streak, My words with language filter, slow 0.6× TTS per word, practise-done and remove — all local; **100 adult paragraphs** (EN 50 · KO 30 · ES 20 across 5 everyday topics and 5 levels), strict content validator, accessibility pass at 390 px / 1280 px | **Done · live** |
+| **Multimodal: *Snap a sign / label*** (D6) | One photo → one plain summary + up to 6 everyday words (`word · meaning_simple · example_short`) through `POST /api/snap` on Gemini vision; browser canvas resize to ≤ 1024 px / JPEG 0.78 before sending; tap a word for 0.6× TTS, one-tap **Save to My words**; Hide/Esc aborts the request and discards the preview at once; photo never cached, stored or logged; EN · ES · KO | **Done · live** |
+| **Reliability & privacy** | Schema-forced JSON + one repair call, four-model fallback chain, 30 sessions/hour/IP, shared 380 calls/day budget, 24 h answer cache (typed only — audio and photos are never cached), honest 429/503/offline screens, CSP + `Permissions-Policy`, secret scan in CI, privacy page, one-button “delete everything on this device” | **Done · live** |
+| **Checks** | `npm run check`: `tsc --noEmit` · `validate:content` (100 paragraphs) · **187 unit tests** · `scan:secrets` (0 findings) · `vite build`; Playwright E2E on the live Worker; GitHub Actions CI on every commit | **Green** |
 
 ### What works right now
 
@@ -328,12 +344,12 @@ npm run build && wrangler deploy             # Worker + static assets → https:
 ```
 content/paragraphs.json     100-paragraph adult bank (EN 50 · KO 30 · ES 20)
 shared/                     types + deterministic alignment (used by app, worker, tests)
-worker/                     Cloudflare Worker: coach.ts · gemini.ts · evaluate.ts · models.ts · limits.ts · catalog.ts · index.ts
-src/                        Vite SPA: app.ts · i18n.ts · tts.ts · storage.ts · api.ts · content.ts · styles.css · audio/{recorder,wav,analysis}.ts
+worker/                     Cloudflare Worker: index.ts · coach.ts · snap.ts · gemini.ts · evaluate.ts · models.ts · limits.ts · catalog.ts
+src/                        Vite SPA: app.ts · i18n.ts · tts.ts · storage.ts · api.ts · content.ts · snap.ts · styles.css · audio/{recorder,wav,analysis}.ts
 public/                     favicon.svg · _headers (CSP + security headers)
 scripts/                    validate-content.mjs (100-bank shape, word limits, tone guards) · scan-secrets.mjs
-tests/                      alignment · evaluate · coach · index · content · storage · wav · analysis · i18n · smoke.live
-.github/workflows/ci.yml    typecheck → content → tests → secret scan → build
+tests/                      alignment · evaluate · coach · index · snap · snap-client · content · storage · wav · analysis · i18n · smoke.live
+.github/workflows/ci.yml    typecheck → content → tests (187) → secret scan → build
 ```
 
 ## License
