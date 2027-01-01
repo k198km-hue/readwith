@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "note": "Seed bank for D1. The full 100-paragraph bank (5 levels x 5 topics x 4 per level per language) lands in D4. Every paragraph is written for an adult reader: plain, respectful, never childish, never medical or legal advice.",
+  "paragraphs": [
+    {
+      "id": "en-l1-everyday-01",
+      "lang": "en",
+      "level": 1,
+      "topic": "everyday",
+      "text": "The bus was late again, so I walked to work."
+    },
+    {
+      "id": "en-l1-home-01",
+      "lang": "en",
+      "level": 1,
+      "topic": "home",
+      "text": "I made tea and opened the window."
+    },
+    {
+      "id": "en-l2-money-01",
+      "lang": "en",
+      "level": 2,
+      "topic": "money",
+      "text": "The rent is due on Friday. I will pay it after work."
+    },
+    {
+      "id": "en-l2-neighbors-01",
+      "lang": "en",
+      "level": 2,
+      "topic": "neighbors",
+      "text": "My neighbor knocked on the door and brought me fresh bread."
+    },
+    {
+      "id": "en-l3-work-01",
+      "lang": "en",
+      "level": 3,
+      "topic": "work",
+      "text": "The meeting was moved to Thursday afternoon, so I have time to finish the report."
+    },
+    {
+      "id": "en-l3-home-01",
+      "lang": "en",
+      "level": 3,
+      "topic": "home",
+      "text": "When the letter from the city arrived, I read every line slowly and then signed it."
+    },
+    {
+      "id": "en-l4-money-01",
+      "lang": "en",
+      "level": 4,
+      "topic": "money",
+      "text": "The bank sent a notice about the new payment date, and I called them to ask what it meant for us."
+    },
+    {
+      "id": "en-l4-everyday-01",
+      "lang": "en",
+      "level": 4,
+      "topic": "everyday",
+      "text": "Every morning on the way to the shop, I stop at the corner and read the menu board outside the cafe."
+    },
+    {
+      "id": "en-l5-work-01",
+      "lang": "en",
+      "level": 5,
+      "topic": "work",
+      "text": "At the end of the shift, my supervisor handed me a form and asked me to write down the hours I had worked that week."
+    },
+    {
+      "id": "en-l5-neighbors-01",
+      "lang": "en",
+      "level": 5,
+      "topic": "neighbors",
+      "text": "The building manager posted a notice in the hallway explaining that the water would be shut off on Tuesday morning for repairs."
+    },
+    {
+      "id": "ko-l1-home-01",
+      "lang": "ko",
+      "level": 1,
+      "topic": "home",
+      "text": "오늘은 일찍 일어나 창문을 열었다."
+    },
+    {
+      "id": "ko-l1-everyday-01",
+      "lang": "ko",
+      "level": 1,
+      "topic": "everyday",
+      "text": "버스를 놓쳐서 천천히 걸어갔다."
+    },
+    {
+      "id": "ko-l2-money-01",
+      "lang": "ko",
+      "level": 2,
+      "topic": "money",
+      "text": "월세는 금요일에 내야 해서 퇴근하고 은행에 들렀다."
+    },
+    {
+      "id": "ko-l3-work-01",
+      "lang": "ko",
+      "level": 3,
+      "topic": "work",
+      "text": "회의가 목요일 오후로 옮겨져서 보고서를 마칠 시간이 생겼다."
+    },
+    {
+      "id": "es-l1-home-01",
+      "lang": "es",
+      "level": 1,
+      "topic": "home",
+      "text": "Hice café y abrí la ventana."
+    },
+    {
+      "id": "es-l2-money-01",
+      "lang": "es",
+      "level": 2,
+      "topic": "money",
+      "text": "La renta vence el viernes y la pagaré después del trabajo."
+    }
+  ]
+}

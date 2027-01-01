@@ -1,0 +1,247 @@
+# Readwith
+
+**A reading coach that never sighs.**
+
+A patient voice reading coach for adults who never learned to read. Read a sentence aloud; it hears you, helps gently, and never grades you.
+
+Built for the **Build the future with the Gemini API: New Year Virtual Hackathon** (Google DeepMind × Cerebral Valley, January 2027).
+
+> **Why.** About 750 million adults (UNESCO) lack basic literacy. Adults cannot go back to school, and most apps feel like a place where you are *tested* — so people stay away. Readwith is a quiet, three-minute daily practice that fits in one hand, hides in one tap, and never makes anyone feel small.
+
+---
+
+## Project status
+
+| Stage | What it is | State |
+| --- | --- | --- |
+| **D1 (this commit)** | Repository, Vite + TypeScript SPA shell, Worker API (`POST /api/coach`) with the official `@google/genai` SDK, fallback chain, rate limit, budget, deterministic word recount, tests, live Gemini smoke test | **Done** |
+| D2 | Microphone → 16 kHz mono WAV → Worker → Gemini → coach card loop in a real browser | Next |
+| D3 | Full session UX, screenshots, 375 px mobile pass | Planned |
+| D4 | 100-paragraph content bank (5 levels × 5 topics × 4 per level, per language), My words, spaced review | Planned |
+| D5 | Reliability pass, offline/error states, secret scan in CI, privacy page polish | Planned |
+
+### What works right now
+
+- **Home**: one big button, language chips (English · Español · 한국어), My words, Privacy.
+- **Hide**: one press (or `Esc`) swaps the whole screen for a neutral *Notes* page and stops speech immediately. Press again to come back.
+- **Level pick**: three lines, no test, no wrong answer.
+- **Session**: the day's sentence is read aloud by browser text-to-speech (normal / slower), then the learner types the words they read.
+- **Coach**: `POST /api/coach` sends the sentence + the typed reading to Gemini (`gemini-3.5-flash-lite` through the official SDK), and returns a schema-forced JSON answer: warm praise, one tip, the words to practise. The **word count and the words to practise are recomputed on the server** — the model is never trusted to score.
+- **My words** and **progress** live in `localStorage` only. No account, no name, no email.
+
+> Microphone capture (MediaRecorder → WAV) is the D2 milestone. The API already accepts audio today (see `POST /api/coach` below and the live audio smoke test).
+
+---
+
+## Architecture
+
+```
+Browser · Cloudflare Worker static assets (Vite + TypeScript, no framework)
+  ├─ src/app.ts        screens: home · level · session · coach · done · words · privacy · hidden
+  ├─ src/tts.ts        speechSynthesis (reads the sentence aloud; nothing leaves the device)
+  ├─ src/storage.ts    localStorage only: level, words, days read, streak
+  ├─ src/api.ts        POST /api/coach
+  └─ src/i18n.ts       EN · ES · KO copy
+          │
+          ▼  POST /api/coach  { targetId | targetText, transcript? | audio?, lang, level?, recentWords? }
+Cloudflare Worker (worker/)
+  ├─ worker/coach.ts     validation → per-IP rate limit → cache → model chain → deterministic post-processing
+  ├─ worker/gemini.ts    official @google/genai SDK (responseSchema forced JSON)
+  ├─ worker/evaluate.ts  prompt, JSON validation, one repair call, recount + shaming filter
+  ├─ worker/models.ts    fallback chain (see below)
+  ├─ worker/limits.ts    KV counters: 30 sessions/hour/IP · 380 model calls/day · 24 h answer cache
+  └─ worker/catalog.ts   content bank lookup
+          │
+          ▼
+Gemini API (free tier) · Cloudflare KV · static assets in the same Worker
+```
+
+**Stack:** Vite 8 · TypeScript 5.9 · Vitest 5 · Cloudflare Workers + KV + static assets · `@google/genai` 3.x. Free plan only — no card, no paid tier.
+
+---
+
+## Quick start
+
+Requirements: Node.js ≥ 22.19 (for Wrangler 4), npm.
+
+```bash
+npm install
+
+# 1) local secret for `wrangler dev` (never committed)
+cp .dev.vars.example .dev.vars      # then put your free AI Studio key in GEMINI_API_KEY
+
+# 2) terminal A — the API worker on http://127.0.0.1:8787
+npm run dev:worker
+
+# 3) terminal B — the app on http://localhost:5173 (proxies /api to 8787)
+npm run dev
+```
+
+Checks:
+
+```bash
+npm run typecheck        # tsc --noEmit
+npm run validate:content # paragraph bank rules
+npm test                 # 79 unit tests (no network, no key)
+npm run scan:secrets     # fails on API keys / tokens / private keys in the repo
+npm run build            # tsc + vite build → dist/
+```
+
+Live smoke test against the real Gemini API (your key must be in `GEMINI_API_KEY`):
+
+```bash
+LIVE_GEMINI=1 npm run test:live
+# with a sample recording (any mp3/wav clip) for the audio path:
+LIVE_AUDIO_PATH=/path/to/sample.mp3 LIVE_GEMINI=1 npm run test:live
+```
+
+---
+
+## API — `POST /api/coach`
+
+Takes a reading attempt and returns a coaching card. **All Gemini calls happen on the server.** The API key is a Worker secret and never reaches the browser.
+
+### Request
+
+```json
+{
+  "targetId": "en-l1-everyday-01",
+  "transcript": "The bus was late so I walked to work.",
+  "lang": "en",
+  "level": 1,
+  "recentWords": ["again"]
+}
+```
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `targetId` | string | Paragraph id from `content/paragraphs.json` (preferred). |
+| `targetText` | string | Or an ad-hoc sentence, 3–320 chars, 1–40 words. |
+| `audio` | object | `{ mimeType, dataBase64 }`. Allowed: `audio/wav`, `audio/x-wav`, `audio/wave`, `audio/mpeg`, `audio/mp3`, `audio/webm`, `audio/ogg`, `audio/mp4`, `audio/m4a`, `audio/flac`. Max 1.5 MB decoded (≈ 40 s of 16 kHz mono WAV). Send `audio` **or** `transcript`. |
+| `transcript` | string | What the learner read, typed. 1–1500 chars. |
+| `lang` | `en` \| `es` \| `ko` | Language of praise and tip (the learner's own language). Default `en`. |
+| `level` | 1–5 | Optional; passed to the prompt. |
+| `recentWords` | string[] | Up to 10 words the learner has been practising. |
+
+### Response `200`
+
+```json
+{
+  "heard_text": "The bus was late so I walked to work.",
+  "words_total": 10,
+  "words_read_correctly": 9,
+  "words_to_practice": ["again"],
+  "praise": "You read most of that sentence clearly and kept a great pace.",
+  "one_tip": "Try to look out for the word again when you see it.",
+  "fluency": "steady",
+  "meta": { "model": "gemini-3.5-flash-lite", "cached": false, "latency_ms": 1601, "fallbacks": 0 }
+}
+```
+
+### Errors
+
+Every error is `{ "error": { "code", "message", "retry_after_seconds?" } }`.
+
+| HTTP | `code` | When |
+| --- | --- | --- |
+| 400 | `bad_request` / `invalid_json` | Missing or malformed input |
+| 400 | `audio_too_short` | Recording is too short to hear |
+| 413 | `payload_too_large` | Body > 2.4 MB or audio > 1.5 MB |
+| 415 | `unsupported_audio` | Audio MIME type not in the allow-list |
+| 429 | `rate_limited` | More than 30 sessions/hour from one IP (`Retry-After` set) |
+| 503 | `coach_resting` | Daily budget spent or every model is busy/unavailable |
+| 503 | `coach_unconfigured` | `GEMINI_API_KEY` is not set on the server |
+
+Other routes: `GET /api/health` → `{ ok, service, version, kv, coach_configured }`.
+
+---
+
+## Design decisions worth knowing
+
+### The model listens; the code counts
+
+The response schema the model must follow is:
+
+```json
+{ "heard_text": "…", "words_to_practice": ["…"], "praise": "…", "one_tip": "…", "fluency": "slow and careful | steady | fluent" }
+```
+
+There is **no count field**. After the reply arrives, the server:
+
+1. aligns the target sentence and `heard_text` with a longest-common-subsequence match (`shared/alignment.ts`) → `words_read_correctly`, `missed_words`;
+2. keeps only practice words that really exist in the target sentence, de-duplicated, in sentence order, capped at 8;
+3. replaces any shaming language in praise/tip (EN/ES/KO patterns such as "wrong", "failed", "틀렸", "mal") with gentle deterministic text;
+4. falls back to a deterministic fluency label if the model's value is invalid.
+
+If the model's JSON is unusable, the server tries **one repair call** on the same model, then moves to the next model. If every model fails, it returns `503 coach_resting` — it never invents a praise.
+
+### Free-tier protection
+
+Measured free-tier limits (AI Studio, 2027-01-01): `gemini-3.5-flash-lite` and `gemini-3.1-flash-lite` each 500 requests/day; `gemini-3.6-flash` and `gemini-4-hydrogen` 20/day.
+
+- **Model chain**: `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` → `gemini-3.6-flash` → `gemini-4-hydrogen` (`thinkingBudget: 0`).
+- **Fallback triggers**: 404 / 408 / 429 / 5xx and timeouts move to the next model. 401/403 (bad key) and 400 stop immediately.
+- **Rate limit**: 30 sessions per hour per IP (`cf-connecting-ip`), KV counter with TTL.
+- **Daily budget**: 380 model calls per UTC day across all users; each model call (including a repair) counts one. When it is spent the API answers honestly with 503.
+- **Cache**: typed-practice answers are cached 24 h in KV keyed by SHA-256 of the canonical request, so a repeat is instant and costs no quota. **Audio answers are never cached** — nothing derived from a learner's voice is kept.
+- **SDK retries disabled** (`attempts: 1`) so our own fallback chain is the only retry path, with a 25 s timeout per model call.
+- **Logs**: metadata only — outcome, mode, model, latency, word counts, request bytes. Never the key, the audio, the transcript or the target text.
+
+### Privacy
+
+- No account, no name, no email, no analytics.
+- What the learner types and their progress are stored in `localStorage` on their device only, and can be deleted with one button.
+- Recordings are not stored. Audio answers are not cached.
+- `Hide` (or `Esc`) swaps the screen for a neutral *Notes* page, stops speech, aborts any in-flight request, and keeps the neutral page across a reload until the learner returns.
+- The `Content-Security-Policy` in `public/_headers` allows only same-origin scripts and styles.
+
+---
+
+## Content bank
+
+`content/paragraphs.json` holds the seed bank (16 paragraphs: English levels 1–5, Korean levels 1–3, Spanish levels 1–2). Each entry:
+
+```json
+{ "id": "en-l1-everyday-01", "lang": "en", "level": 1, "topic": "everyday", "text": "The bus was late again, so I walked to work." }
+```
+
+Rules enforced by `npm run validate:content` and `tests/content.test.ts`:
+
+- id pattern `{lang}-l{level}-{topic}-{NN}`, unique; `lang` ∈ `en, es, ko`; `level` ∈ 1–5; `topic` ∈ `work, home, money, neighbors, everyday`.
+- word limits: L1 ≤ 10, L2 ≤ 13, L3 ≤ 17, L4 ≤ 22, L5 ≤ 28; single-spaced; ends with `.`, `!` or `?`.
+- written for adults: a childlike-tone guard fails on words such as "kiddo", "teddy", "yay".
+
+D4 expands this to the full 100-paragraph bank.
+
+---
+
+## Deploy (Cloudflare, free plan)
+
+```bash
+wrangler kv namespace create READWITH_KV     # paste the id into wrangler.toml
+wrangler secret put GEMINI_API_KEY           # paste the AI Studio key at the prompt (never in files)
+npm run build && wrangler deploy             # Worker + static assets → https://readwith.<subdomain>.workers.dev
+```
+
+`wrangler.toml` binds `ASSETS` (the Vite build) and `READWITH_KV` to one Worker, so there is a single deploy and one free workers.dev URL. Optional vars: `DAILY_BUDGET`, `RATE_LIMIT_PER_HOUR`, `MODEL_CHAIN` (comma-separated, for tests/incidents).
+
+---
+
+## Repository map
+
+```
+content/paragraphs.json     seed paragraph bank (16)
+shared/                     types + deterministic alignment (used by app, worker, tests)
+worker/                     Cloudflare Worker: coach.ts · gemini.ts · evaluate.ts · models.ts · limits.ts · catalog.ts · index.ts
+src/                        Vite SPA: app.ts · i18n.ts · tts.ts · storage.ts · api.ts · content.ts · styles.css
+public/                     favicon.svg · _headers (CSP + security headers)
+scripts/                    validate-content.mjs · scan-secrets.mjs
+tests/                      alignment · evaluate · coach · index · content · smoke.live
+.github/workflows/ci.yml    typecheck → content → tests → secret scan → build
+```
+
+## License
+
+MIT © 2027 Namjin Kim. See [LICENSE](LICENSE).
+
+Readwith does not give medical, legal or financial advice, and it is not a test: it is practice.

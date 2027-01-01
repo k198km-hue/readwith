@@ -1,0 +1,28 @@
+# Readwith — Cloudflare Worker + static assets (free plan only)
+name = "readwith"
+main = "worker/index.ts"
+compatibility_date = "2026-01-01"
+workers_dev = true
+
+# The Vite build output is served by the same Worker (free static asset requests).
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+# KV holds rate-limit counters, the daily budget counter and the typed-practice
+# answer cache. Create it with:
+#   wrangler kv namespace create READWITH_KV
+# and paste the returned id below.
+[[kv_namespaces]]
+binding = "READWITH_KV"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+[vars]
+# Free-tier protection knobs (defaults shown; override per environment if needed)
+# DAILY_BUDGET = "380"
+# RATE_LIMIT_PER_HOUR = "30"
+
+# The Gemini key is NEVER in this file. Set it as a secret:
+#   wrangler secret put GEMINI_API_KEY
+# For local `wrangler dev`, put it in an untracked .dev.vars file (see .dev.vars.example).
