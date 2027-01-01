@@ -14,7 +14,9 @@ Built for the **Build the future with the Gemini API: New Year Virtual Hackathon
 
 ## Demo video
 
-A **103-second English walkthrough** (1920 × 1080, spoken narration with burned-in English captions) is linked on the hackathon submission form. It reaches the live app at **0:11** and covers, in order: the reading loop (listen → read aloud → Gemini coach), **Hide**, **Snap a sign / label**, privacy, and the architecture behind the free-tier fallback chain. An `.srt` caption file is included in the submission package.
+**▶ Watch on YouTube (unlisted): https://youtu.be/-bUAr7BKD6M**
+
+A **103-second English walkthrough** (1920 × 1080, spoken narration with burned-in English captions) is linked on the hackathon submission form and hosted on YouTube as an unlisted video (the link above is the only way in — it does not appear in search, on the channel, or in recommendations). It reaches the live app at **0:11** and covers, in order: the reading loop (listen → read aloud → Gemini coach), **Hide**, **Snap a sign / label**, privacy, and the architecture behind the free-tier fallback chain. An `.srt` caption file is included in the submission package.
 
 ## For judges — a 60-second tour
 
