@@ -134,7 +134,6 @@ function renderHome(): string {
   const p = state.progress;
   return `
     <section class="screen screen-home" aria-labelledby="home-title">
-      <p class="eyebrow">Readwith</p>
       <h1 id="home-title" class="hero-title">${esc(t(l, 'tagline'))}</h1>
       <p class="lead">${esc(t(l, 'homeNote'))}</p>
       <button type="button" class="btn btn-primary btn-jumbo" data-action="start">
