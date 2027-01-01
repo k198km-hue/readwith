@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "note": "Seed bank for D1. The full 100-paragraph bank (5 levels x 5 topics x 4 per level per language) lands in D4. Every paragraph is written for an adult reader: plain, respectful, never childish, never medical or legal advice.",
+  "note": "Readwith adult reading bank (D4): 100 paragraphs — English 50 (10 per level), Korean 30 (6 per level), Spanish 20 (4 per level). Written for adult readers about everyday life: work, home, money, neighbours and daily errands. Plain, respectful, never childish, never shaming; no medical, legal or financial advice.",
   "paragraphs": [
     {
       "id": "en-l1-everyday-01",
@@ -113,6 +113,594 @@
       "level": 2,
       "topic": "money",
       "text": "La renta vence el viernes y la pagaré después del trabajo."
+    },
+    {
+      "id": "en-l1-work-01",
+      "lang": "en",
+      "level": 1,
+      "topic": "work",
+      "text": "I start work at eight every morning."
+    },
+    {
+      "id": "en-l1-work-02",
+      "lang": "en",
+      "level": 1,
+      "topic": "work",
+      "text": "The keys to the office are on the hook."
+    },
+    {
+      "id": "en-l1-money-01",
+      "lang": "en",
+      "level": 1,
+      "topic": "money",
+      "text": "I paid the bill at the post office."
+    },
+    {
+      "id": "en-l1-money-02",
+      "lang": "en",
+      "level": 1,
+      "topic": "money",
+      "text": "The receipt is in my jacket pocket."
+    },
+    {
+      "id": "en-l1-neighbors-01",
+      "lang": "en",
+      "level": 1,
+      "topic": "neighbors",
+      "text": "My neighbor helped me carry the box upstairs."
+    },
+    {
+      "id": "en-l1-neighbors-02",
+      "lang": "en",
+      "level": 1,
+      "topic": "neighbors",
+      "text": "The man next door says hello every morning."
+    },
+    {
+      "id": "en-l1-everyday-02",
+      "lang": "en",
+      "level": 1,
+      "topic": "everyday",
+      "text": "I bought bread and milk at the corner shop."
+    },
+    {
+      "id": "en-l1-home-02",
+      "lang": "en",
+      "level": 1,
+      "topic": "home",
+      "text": "The kitchen light is still on."
+    },
+    {
+      "id": "en-l2-work-01",
+      "lang": "en",
+      "level": 2,
+      "topic": "work",
+      "text": "My shift starts at seven, so I leave home early."
+    },
+    {
+      "id": "en-l2-work-02",
+      "lang": "en",
+      "level": 2,
+      "topic": "work",
+      "text": "The manager asked me to lock the back door."
+    },
+    {
+      "id": "en-l2-home-01",
+      "lang": "en",
+      "level": 2,
+      "topic": "home",
+      "text": "The sink is dripping, so I called the landlord."
+    },
+    {
+      "id": "en-l2-home-02",
+      "lang": "en",
+      "level": 2,
+      "topic": "home",
+      "text": "I put the groceries away and washed the dishes."
+    },
+    {
+      "id": "en-l2-money-02",
+      "lang": "en",
+      "level": 2,
+      "topic": "money",
+      "text": "I checked my bank balance before buying the bus pass."
+    },
+    {
+      "id": "en-l2-neighbors-02",
+      "lang": "en",
+      "level": 2,
+      "topic": "neighbors",
+      "text": "The neighbor upstairs plays music every Saturday evening."
+    },
+    {
+      "id": "en-l2-everyday-01",
+      "lang": "en",
+      "level": 2,
+      "topic": "everyday",
+      "text": "I took the bus the other way and got off one stop late."
+    },
+    {
+      "id": "en-l2-everyday-02",
+      "lang": "en",
+      "level": 2,
+      "topic": "everyday",
+      "text": "The pharmacy closes at six on Saturday afternoons."
+    },
+    {
+      "id": "en-l3-work-02",
+      "lang": "en",
+      "level": 3,
+      "topic": "work",
+      "text": "My supervisor wrote the new schedule on the board, so I checked my hours."
+    },
+    {
+      "id": "en-l3-home-02",
+      "lang": "en",
+      "level": 3,
+      "topic": "home",
+      "text": "When the water bill arrived, I compared it with last month's amount."
+    },
+    {
+      "id": "en-l3-money-01",
+      "lang": "en",
+      "level": 3,
+      "topic": "money",
+      "text": "I went to the bank to ask why my card was declined."
+    },
+    {
+      "id": "en-l3-money-02",
+      "lang": "en",
+      "level": 3,
+      "topic": "money",
+      "text": "The store receipt shows a discount, so I paid less than expected."
+    },
+    {
+      "id": "en-l3-neighbors-01",
+      "lang": "en",
+      "level": 3,
+      "topic": "neighbors",
+      "text": "The neighbor across the hall left a note about a package."
+    },
+    {
+      "id": "en-l3-neighbors-02",
+      "lang": "en",
+      "level": 3,
+      "topic": "neighbors",
+      "text": "Our building has a shared bin for paper and glass."
+    },
+    {
+      "id": "en-l3-everyday-01",
+      "lang": "en",
+      "level": 3,
+      "topic": "everyday",
+      "text": "I read the sign at the clinic and found the right room."
+    },
+    {
+      "id": "en-l3-everyday-02",
+      "lang": "en",
+      "level": 3,
+      "topic": "everyday",
+      "text": "The bus timetable changed this week, so I left home earlier."
+    },
+    {
+      "id": "en-l4-money-02",
+      "lang": "en",
+      "level": 4,
+      "topic": "money",
+      "text": "The electricity notice said our payment would be taken on the first of the month."
+    },
+    {
+      "id": "en-l4-everyday-02",
+      "lang": "en",
+      "level": 4,
+      "topic": "everyday",
+      "text": "At the pharmacy counter I asked the pharmacist how often I should take the tablets."
+    },
+    {
+      "id": "en-l4-work-01",
+      "lang": "en",
+      "level": 4,
+      "topic": "work",
+      "text": "Before the morning meeting, I read the safety notice and signed the sheet on the wall."
+    },
+    {
+      "id": "en-l4-work-02",
+      "lang": "en",
+      "level": 4,
+      "topic": "work",
+      "text": "A customer called the office to change the delivery address, so I updated the order form."
+    },
+    {
+      "id": "en-l4-home-01",
+      "lang": "en",
+      "level": 4,
+      "topic": "home",
+      "text": "The landlord sent a letter saying the boiler would be checked next Tuesday between nine and noon."
+    },
+    {
+      "id": "en-l4-home-02",
+      "lang": "en",
+      "level": 4,
+      "topic": "home",
+      "text": "On Sunday I sorted the recycling, paid the gas bill online, and wrote a shopping list."
+    },
+    {
+      "id": "en-l4-neighbors-01",
+      "lang": "en",
+      "level": 4,
+      "topic": "neighbors",
+      "text": "The woman next door asked me to sign for a parcel while she was at work."
+    },
+    {
+      "id": "en-l4-neighbors-02",
+      "lang": "en",
+      "level": 4,
+      "topic": "neighbors",
+      "text": "At the residents' meeting, everyone agreed to keep the front gate locked after ten."
+    },
+    {
+      "id": "en-l5-work-02",
+      "lang": "en",
+      "level": 5,
+      "topic": "work",
+      "text": "The warehouse notice explained the new delivery rules and asked every driver to sign the logbook before loading."
+    },
+    {
+      "id": "en-l5-neighbors-02",
+      "lang": "en",
+      "level": 5,
+      "topic": "neighbors",
+      "text": "The building manager posted a notice in the hallway asking residents to move their bicycles away from the stairs."
+    },
+    {
+      "id": "en-l5-home-01",
+      "lang": "en",
+      "level": 5,
+      "topic": "home",
+      "text": "The lease says the rent is due on the first business day of each month, so I set a reminder on my phone."
+    },
+    {
+      "id": "en-l5-home-02",
+      "lang": "en",
+      "level": 5,
+      "topic": "home",
+      "text": "When the heater stopped working, I called the landlord, described the problem, and asked when the repair person would come."
+    },
+    {
+      "id": "en-l5-money-01",
+      "lang": "en",
+      "level": 5,
+      "topic": "money",
+      "text": "The bank statement showed a small fee I did not recognise, so I visited the branch and asked the clerk to explain it."
+    },
+    {
+      "id": "en-l5-money-02",
+      "lang": "en",
+      "level": 5,
+      "topic": "money",
+      "text": "I compared the prices on the shelf and checked the receipt at the till to make sure the discount was applied correctly."
+    },
+    {
+      "id": "en-l5-everyday-01",
+      "lang": "en",
+      "level": 5,
+      "topic": "everyday",
+      "text": "The clinic sent a text message reminding me to bring my identification card and arrive fifteen minutes before my appointment."
+    },
+    {
+      "id": "en-l5-everyday-02",
+      "lang": "en",
+      "level": 5,
+      "topic": "everyday",
+      "text": "The train company posted a notice explaining that Sunday services would be replaced by buses because of scheduled repair work."
+    },
+    {
+      "id": "ko-l1-work-01",
+      "lang": "ko",
+      "level": 1,
+      "topic": "work",
+      "text": "나는 매일 아침 여덟 시에 출근한다."
+    },
+    {
+      "id": "ko-l1-money-01",
+      "lang": "ko",
+      "level": 1,
+      "topic": "money",
+      "text": "어제 마트에서 장을 보고 영수증을 받았다."
+    },
+    {
+      "id": "ko-l1-neighbors-01",
+      "lang": "ko",
+      "level": 1,
+      "topic": "neighbors",
+      "text": "옆집 사람이 무거운 상자를 들어 줬다."
+    },
+    {
+      "id": "ko-l1-home-02",
+      "lang": "ko",
+      "level": 1,
+      "topic": "home",
+      "text": "저녁에 창문을 닫고 불을 껐다."
+    },
+    {
+      "id": "ko-l2-work-01",
+      "lang": "ko",
+      "level": 2,
+      "topic": "work",
+      "text": "오늘은 손님이 많아서 점심을 늦게 먹었다."
+    },
+    {
+      "id": "ko-l2-home-01",
+      "lang": "ko",
+      "level": 2,
+      "topic": "home",
+      "text": "싱크대에서 계속 물이 새서 집주인에게 전화했다."
+    },
+    {
+      "id": "ko-l2-neighbors-01",
+      "lang": "ko",
+      "level": 2,
+      "topic": "neighbors",
+      "text": "윗집에서 토요일 저녁마다 음악이 들린다."
+    },
+    {
+      "id": "ko-l2-everyday-01",
+      "lang": "ko",
+      "level": 2,
+      "topic": "everyday",
+      "text": "버스를 반대로 타서 한 정거장 늦게 내렸다."
+    },
+    {
+      "id": "ko-l2-work-02",
+      "lang": "ko",
+      "level": 2,
+      "topic": "work",
+      "text": "퇴근하기 전에 뒷문이 잠겼는지 확인한다."
+    },
+    {
+      "id": "ko-l3-home-01",
+      "lang": "ko",
+      "level": 3,
+      "topic": "home",
+      "text": "수도 요금 고지서가 와서 지난달 금액과 비교해 보았다."
+    },
+    {
+      "id": "ko-l3-money-01",
+      "lang": "ko",
+      "level": 3,
+      "topic": "money",
+      "text": "카드가 왜 안 되는지 궁금해서 은행에 가서 물어보았다."
+    },
+    {
+      "id": "ko-l3-neighbors-01",
+      "lang": "ko",
+      "level": 3,
+      "topic": "neighbors",
+      "text": "옆집 사람이 택배를 맡아 달라는 메모를 문에 붙여 두었다."
+    },
+    {
+      "id": "ko-l3-everyday-01",
+      "lang": "ko",
+      "level": 3,
+      "topic": "everyday",
+      "text": "병원 안내판을 읽고 접수처가 어디인지 찾았다."
+    },
+    {
+      "id": "ko-l3-home-02",
+      "lang": "ko",
+      "level": 3,
+      "topic": "home",
+      "text": "세탁기가 고장 나서 관리실에 수리 기사를 불러 달라고 했다."
+    },
+    {
+      "id": "ko-l4-work-01",
+      "lang": "ko",
+      "level": 4,
+      "topic": "work",
+      "text": "아침 회의 전에 안전 안내문을 읽고 벽에 붙은 확인서에 서명했다."
+    },
+    {
+      "id": "ko-l4-home-01",
+      "lang": "ko",
+      "level": 4,
+      "topic": "home",
+      "text": "집주인이 보낸 편지에 다음 주 화요일 오전에 보일러 점검을 하겠다고 적혀 있었다."
+    },
+    {
+      "id": "ko-l4-money-01",
+      "lang": "ko",
+      "level": 4,
+      "topic": "money",
+      "text": "전기 요금 고지서에는 이번 달 결제일이 다음 주 금요일이라고 나와 있었다."
+    },
+    {
+      "id": "ko-l4-neighbors-01",
+      "lang": "ko",
+      "level": 4,
+      "topic": "neighbors",
+      "text": "윗집 사람이 이사 간다고 해서 엘리베이터를 잠시 잡아 주었다."
+    },
+    {
+      "id": "ko-l4-everyday-01",
+      "lang": "ko",
+      "level": 4,
+      "topic": "everyday",
+      "text": "약국에서 약사에게 이 약을 하루에 몇 번 먹어야 하는지 물어보았다."
+    },
+    {
+      "id": "ko-l4-work-02",
+      "lang": "ko",
+      "level": 4,
+      "topic": "work",
+      "text": "손님이 배달 주소를 바꾸고 싶다고 전화해서 주문서를 다시 적었다."
+    },
+    {
+      "id": "ko-l5-work-01",
+      "lang": "ko",
+      "level": 5,
+      "topic": "work",
+      "text": "창고에 붙은 새 안내문에는 배달 차량이 들어오기 전에 명단에 이름을 적으라고 되어 있었다."
+    },
+    {
+      "id": "ko-l5-home-01",
+      "lang": "ko",
+      "level": 5,
+      "topic": "home",
+      "text": "계약서에는 월세가 매달 첫 영업일에 나온다고 적혀 있어서 휴대폰에 알림을 맞춰 두었다."
+    },
+    {
+      "id": "ko-l5-money-01",
+      "lang": "ko",
+      "level": 5,
+      "topic": "money",
+      "text": "통장 내역에 모르는 수수료가 찍혀 있어서 은행 창구에 가서 직원에게 설명을 부탁했다."
+    },
+    {
+      "id": "ko-l5-neighbors-01",
+      "lang": "ko",
+      "level": 5,
+      "topic": "neighbors",
+      "text": "관리사무소 게시판에는 주민들이 자전거를 계단 옆에 세워 두지 말라는 안내가 붙어 있었다."
+    },
+    {
+      "id": "ko-l5-everyday-01",
+      "lang": "ko",
+      "level": 5,
+      "topic": "everyday",
+      "text": "병원에서 온 문자에는 신분증을 챙겨서 예약 시간보다 십오 분 먼저 오라고 적혀 있었다."
+    },
+    {
+      "id": "ko-l5-money-02",
+      "lang": "ko",
+      "level": 5,
+      "topic": "money",
+      "text": "마트 계산대에서 영수증을 받아 할인이 제대로 들어갔는지 한 줄씩 확인했다."
+    },
+    {
+      "id": "es-l1-work-01",
+      "lang": "es",
+      "level": 1,
+      "topic": "work",
+      "text": "Empiezo el trabajo a las ocho cada mañana."
+    },
+    {
+      "id": "es-l1-money-01",
+      "lang": "es",
+      "level": 1,
+      "topic": "money",
+      "text": "Pagué la factura en la oficina de correos."
+    },
+    {
+      "id": "es-l1-everyday-01",
+      "lang": "es",
+      "level": 1,
+      "topic": "everyday",
+      "text": "Compré pan y leche en la tienda de la esquina."
+    },
+    {
+      "id": "es-l2-work-01",
+      "lang": "es",
+      "level": 2,
+      "topic": "work",
+      "text": "Mi turno empieza a las siete, así que salgo temprano."
+    },
+    {
+      "id": "es-l2-home-01",
+      "lang": "es",
+      "level": 2,
+      "topic": "home",
+      "text": "El fregadero gotea, así que llamé al dueño del apartamento."
+    },
+    {
+      "id": "es-l2-neighbors-01",
+      "lang": "es",
+      "level": 2,
+      "topic": "neighbors",
+      "text": "La vecina de arriba pone música todos los sábados por la tarde."
+    },
+    {
+      "id": "es-l3-work-01",
+      "lang": "es",
+      "level": 3,
+      "topic": "work",
+      "text": "Mi supervisor escribió el nuevo horario en la pizarra y yo revisé mis horas."
+    },
+    {
+      "id": "es-l3-home-01",
+      "lang": "es",
+      "level": 3,
+      "topic": "home",
+      "text": "Cuando llegó la factura del agua, la comparé con el importe del mes pasado."
+    },
+    {
+      "id": "es-l3-money-01",
+      "lang": "es",
+      "level": 3,
+      "topic": "money",
+      "text": "Fui al banco a preguntar por qué no funcionaba mi tarjeta."
+    },
+    {
+      "id": "es-l3-everyday-01",
+      "lang": "es",
+      "level": 3,
+      "topic": "everyday",
+      "text": "Leí el cartel de la clínica y encontré la sala correcta."
+    },
+    {
+      "id": "es-l4-work-01",
+      "lang": "es",
+      "level": 4,
+      "topic": "work",
+      "text": "Antes de la reunión de la mañana, leí el aviso de seguridad y firmé la hoja de la pared."
+    },
+    {
+      "id": "es-l4-home-01",
+      "lang": "es",
+      "level": 4,
+      "topic": "home",
+      "text": "El dueño envió una carta diciendo que revisaría la caldera el próximo martes por la mañana."
+    },
+    {
+      "id": "es-l4-neighbors-01",
+      "lang": "es",
+      "level": 4,
+      "topic": "neighbors",
+      "text": "La mujer de al lado me pidió que firmara por un paquete mientras estaba en el trabajo."
+    },
+    {
+      "id": "es-l4-everyday-01",
+      "lang": "es",
+      "level": 4,
+      "topic": "everyday",
+      "text": "En la farmacia pregunté al farmacéutico cuántas veces al día debía tomar las pastillas."
+    },
+    {
+      "id": "es-l5-work-01",
+      "lang": "es",
+      "level": 5,
+      "topic": "work",
+      "text": "El aviso del almacén explicaba las nuevas normas de entrega y pedía a cada conductor firmar el registro antes de cargar."
+    },
+    {
+      "id": "es-l5-money-01",
+      "lang": "es",
+      "level": 5,
+      "topic": "money",
+      "text": "El extracto del banco mostraba una comisión que no reconocía, así que fui a la sucursal y pedí al empleado que la explicara."
+    },
+    {
+      "id": "es-l5-neighbors-01",
+      "lang": "es",
+      "level": 5,
+      "topic": "neighbors",
+      "text": "El administrador del edificio puso un aviso en el pasillo pidiendo a los vecinos que apartaran sus bicicletas de las escaleras."
+    },
+    {
+      "id": "es-l5-everyday-01",
+      "lang": "es",
+      "level": 5,
+      "topic": "everyday",
+      "text": "El centro de salud envió un mensaje recordándome que llevara mi documento de identidad y llegara quince minutos antes de la cita."
     }
   ]
 }

@@ -11,6 +11,8 @@ export const LEVELS: readonly Level[] = [1, 2, 3, 4, 5];
 
 export type Topic = 'work' | 'home' | 'money' | 'neighbors' | 'everyday';
 export const TOPICS: readonly Topic[] = ['work', 'home', 'money', 'neighbors', 'everyday'];
+/** A topic choice for practice: one of the five topics, or 'all'. */
+export type TopicFilter = Topic | 'all';
 
 export interface Paragraph {
   id: string;

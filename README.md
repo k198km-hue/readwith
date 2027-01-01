@@ -17,17 +17,20 @@ Built for the **Build the future with the Gemini API: New Year Virtual Hackathon
 | Stage | What it is | State |
 | --- | --- | --- |
 | D1 | Repository, Vite + TypeScript SPA shell, Worker API (`POST /api/coach`) with the official `@google/genai` SDK, fallback chain, rate limit, budget, deterministic word recount, tests, live Gemini smoke test, **deployed live on Cloudflare Workers** | **Done** |
-| **D2 (this commit)** | **Real microphone loop**: big *Read aloud* button → MediaRecorder + Web Audio → 16 kHz mono 16-bit PCM WAV (≤ 40 s, ≤ 1.5 MB) → live `/api/coach` → Gemini → coach card; live waveform + timer; three gentle failure screens (silence · too short · noisy/unclear) in EN · ES · KO; Hide/Esc ends the microphone at once; browser E2E on the live Worker | **Done** |
-| D3 | Full session UX, screenshots, 375 px mobile pass | Planned |
-| D4 | 100-paragraph content bank (5 levels × 5 topics × 4 per level, per language), My words, spaced review | Planned |
+| D2 | Real microphone loop: MediaRecorder + Web Audio → 16 kHz mono 16-bit PCM WAV (≤ 40 s, ≤ 1.5 MB) → live `/api/coach` → Gemini → coach card; live waveform + timer; three gentle failure screens (silence · too short · noisy/unclear) in EN · ES · KO; Hide/Esc ends the microphone at once; browser E2E on the live Worker | **Done** |
+| **D3 · D4 (this commit, v0.3.0)** | **Full session UX + the 100-paragraph bank + My words**: level & topic selection (with live counts), previous/next paragraph with position, gentle *three minutes done* card with a verified streak, My words with language filter, slow TTS per word, practise-done and remove — all local; **100 adult paragraphs** (EN 50 · KO 30 · ES 20 across 5 everyday topics and 5 levels), strict content validator, 146 unit tests, accessibility pass at 390 px / 1280 px, live E2E screenshots | **Done** |
 | D5 | Reliability pass, offline/error states, secret scan in CI, privacy page polish | Planned |
 
 ### What works right now
 
-- **Home**: one big button, language chips (English · Español · 한국어), My words, Privacy.
+- **Home**: one big button, language chips (English · Español · 한국어), a **Level & topic** button showing the current choice, My words, Privacy.
 - **Hide**: one press (or `Esc`) swaps the whole screen for a neutral *Notes* page and stops speech immediately. Press again to come back.
 - **Level pick**: three lines, no test, no wrong answer.
-- **Session**: the day's sentence is read aloud by browser text-to-speech (normal / slower), then the learner reads it back — aloud with the microphone, or by typing the words.
+- **Level & topic (D3)**: pick Level 1–5 and one of five everyday topics (*Work · Home · Money · Neighbors · Everyday*, or *All topics*). Each topic chip shows how many paragraphs it has at the chosen level for the current language; topics with none are disabled, and the pool falls back to the whole level rather than showing nothing. The choice is saved locally.
+- **Session (D3)**: the day's sentence is read aloud by browser text-to-speech (normal / slower), then the learner reads it back — aloud with the microphone, or by typing the words. The header shows a **Level · topic tag** (tap it to change level or topic), and **Previous / Next** move through the current pool with a position label (`3 of 10`).
+- **Three minutes done (D3)**: finishing a session shows a gentle celebration card — streak, days read, My words count, the words newly added today (tap to hear again) — plus *Read one more*. Streak is counted across month/year/leap-day boundaries and keeps yesterday’s streak alive while today is not done yet; duplicates, junk and future dates are ignored (`tests/storage.test.ts`).
+- **My words (D4)**: language filter chips with counts (*All · English · Español · 한국어*), tap a word to hear it slowly (browser TTS, rate 0.6), **Practise done** to toggle a word as practised (counted, kept on the word), and **Remove** to delete one word. Everything stays in `localStorage` — the My words screen makes **zero network requests**.
+- **Content bank (D4)**: **100 adult paragraphs** — English 50 (10 per level), Korean 30 (6 per level), Spanish 20 (4 per level) — each level × topic covering real adult life: work shifts, rent and bills, receipts, the pharmacy, bus timetables, landlord letters, neighbours and parcels. No childlike tone, no shaming language, no medical/legal/financial advice.
 - **Read aloud (D2)**: a large microphone button records with `MediaRecorder` while a Web Audio `AnalyserNode` drives a live waveform and timer (`0:00 / 0:40`). On stop, the clip is decoded (Web Audio), mixed to mono, resampled to 16 kHz, trimmed to the lower of 40 seconds and 1.5 MB, checked locally, and encoded as **16-bit PCM WAV** → `audio: { mimeType: "audio/wav", dataBase64 }` → `POST /api/coach` → coach card. Slow recordings are **auto-stopped at 40 s**.
 - **Gentle retries instead of errors**: a finished clip that is clearly unusable is never sent — it gets a warm, shame-free card with **Try again** and **Type instead**: *silent* (no voice reached the mic), *too short* (under 1 second or server `audio_too_short`), *noisy / unclear* (steady loud background, heavy clipping, or the model heard no words). Permission denied, missing microphone, unsupported browser and decode problems also have their own kind messages. All copy passes the shaming-language filter in EN · ES · KO.
 - **Hide / Esc ends the microphone at once**: a live recording, a pending permission prompt, or a clip being decoded is cancelled — `stream.getTracks().forEach(t => t.stop())` runs and nothing is sent after hiding. Leaving the page (`pagehide` / `beforeunload`) does the same.
@@ -42,10 +45,10 @@ Built for the **Build the future with the Gemini API: New Year Virtual Hackathon
 
 ```
 Browser · Cloudflare Worker static assets (Vite + TypeScript, no framework)
-  ├─ src/app.ts        screens: home · level · session · coach · done · words · privacy · hidden
+  ├─ src/app.ts        screens: home · level · setup (level & topic) · session · coach · done · words · privacy · hidden
   ├─ src/audio/        recorder.ts (MediaRecorder + AnalyserNode) · wav.ts (mono, 16 kHz, 16-bit WAV, limits) · analysis.ts (silent / too short / noisy)
   ├─ src/tts.ts        speechSynthesis (reads the sentence aloud; nothing leaves the device)
-  ├─ src/storage.ts    localStorage only: level, words, days read, streak
+  ├─ src/storage.ts    localStorage only: language, level, topic, words (practised, removed), days read, streak
   ├─ src/api.ts        POST /api/coach
   └─ src/i18n.ts       EN · ES · KO copy
           │
@@ -88,7 +91,7 @@ Checks:
 ```bash
 npm run typecheck        # tsc --noEmit
 npm run validate:content # paragraph bank rules
-npm test                 # 104 unit tests (no network, no key)
+npm test                 # 146 unit tests (no network, no key)
 npm run scan:secrets     # fails on API keys / tokens / private keys in the repo
 npm run build            # tsc + vite build → dist/
 ```
@@ -222,7 +225,15 @@ getUserMedia({ audio: { channelCount: 1 } })
 
 ## Content bank
 
-`content/paragraphs.json` holds the seed bank (16 paragraphs: English levels 1–5, Korean levels 1–3, Spanish levels 1–2). Each entry:
+`content/paragraphs.json` holds the full D4 bank — **100 adult paragraphs**:
+
+| Language | Total | Per level | Topics |
+| --- | --- | --- | --- |
+| English (`en`) | 50 | 10 × 5 levels | work · home · money · neighbors · everyday (2 each per level) |
+| Korean (`ko`) | 30 | 6 × 5 levels | all five topics at every level |
+| Spanish (`es`) | 20 | 4 × 5 levels | all five topics covered (some topics start at another level) |
+
+Each entry:
 
 ```json
 { "id": "en-l1-everyday-01", "lang": "en", "level": 1, "topic": "everyday", "text": "The bus was late again, so I walked to work." }
@@ -230,11 +241,11 @@ getUserMedia({ audio: { channelCount: 1 } })
 
 Rules enforced by `npm run validate:content` and `tests/content.test.ts`:
 
-- id pattern `{lang}-l{level}-{topic}-{NN}`, unique; `lang` ∈ `en, es, ko`; `level` ∈ 1–5; `topic` ∈ `work, home, money, neighbors, everyday`.
-- word limits: L1 ≤ 10, L2 ≤ 13, L3 ≤ 17, L4 ≤ 22, L5 ≤ 28; single-spaced; ends with `.`, `!` or `?`.
-- written for adults: a childlike-tone guard fails on words such as "kiddo", "teddy", "yay".
-
-D4 expands this to the full 100-paragraph bank.
+- id pattern `{lang}-l{level}-{topic}-{NN}`, unique; `lang` ∈ `en, es, ko`; `level` ∈ 1–5; `topic` ∈ `work, home, money, neighbors, everyday`; id parts match the fields.
+- word limits: L1 ≤ 10, L2 ≤ 13, L3 ≤ 17, L4 ≤ 22, L5 ≤ 28; single-spaced; ends with `.`, `!` or `?`; English and Spanish get gradually longer with each level.
+- bank shape: exactly 100 paragraphs with the counts above, every language covering all five topics.
+- written for adults: a childlike-tone guard and the same shaming-language filter the coach uses both fail the build; Korean paragraphs must contain Hangul and other languages must not; no duplicate texts.
+- the 16 D1 seed paragraphs are kept as they were; the other 84 were written for D4 against the same adult-topic brief (work, home, money, neighbours, everyday errands).
 
 ---
 
@@ -253,13 +264,13 @@ npm run build && wrangler deploy             # Worker + static assets → https:
 ## Repository map
 
 ```
-content/paragraphs.json     seed paragraph bank (16)
+content/paragraphs.json     100-paragraph adult bank (EN 50 · KO 30 · ES 20)
 shared/                     types + deterministic alignment (used by app, worker, tests)
 worker/                     Cloudflare Worker: coach.ts · gemini.ts · evaluate.ts · models.ts · limits.ts · catalog.ts · index.ts
 src/                        Vite SPA: app.ts · i18n.ts · tts.ts · storage.ts · api.ts · content.ts · styles.css · audio/{recorder,wav,analysis}.ts
 public/                     favicon.svg · _headers (CSP + security headers)
-scripts/                    validate-content.mjs · scan-secrets.mjs
-tests/                      alignment · evaluate · coach · index · content · wav · analysis · i18n · smoke.live
+scripts/                    validate-content.mjs (100-bank shape, word limits, tone guards) · scan-secrets.mjs
+tests/                      alignment · evaluate · coach · index · content · storage · wav · analysis · i18n · smoke.live
 .github/workflows/ci.yml    typecheck → content → tests → secret scan → build
 ```
 

@@ -46,6 +46,47 @@ const ALL_KEYS: readonly MessageKey[] = [
   'doneForToday',
 ];
 
+/** D3/D4 UI copy: level & topic selection, paragraph navigation, My words, done card. */
+const D4_KEYS: readonly MessageKey[] = [
+  'levelTopicTitle',
+  'levelTopicHint',
+  'levelGroupLabel',
+  'topicGroupLabel',
+  'topicAll',
+  'topicWork',
+  'topicHome',
+  'topicMoney',
+  'topicNeighbors',
+  'topicEveryday',
+  'currentChoice',
+  'chooseSettings',
+  'applySetup',
+  'prevParagraph',
+  'nextParagraph',
+  'paragraphPosition',
+  'wordsFilterLabel',
+  'wordsAll',
+  'wordsEmptyFilter',
+  'markPracticed',
+  'practiced',
+  'markPracticedAria',
+  'deleteWord',
+  'deleteWordAria',
+  'wordsTotal',
+  'doneTitle',
+  'doneBody',
+  'doneStreakMany',
+  'doneStreakOne',
+  'doneNoStreak',
+  'newWordsLabel',
+  'doneAnother',
+  'myWords',
+  'wordsTitle',
+  'wordsHint',
+  'wordsEmpty',
+  'backHome',
+];
+
 describe('i18n — microphone and failure copy in EN · ES · KO', () => {
   it('has non-empty copy for every key in every language', () => {
     for (const lang of LANGS) {
@@ -78,6 +119,52 @@ describe('i18n — microphone and failure copy in EN · ES · KO', () => {
         expect(hasShamingLanguage(value), `${lang}:${key} → ${value}`).toBe(false);
       }
     }
+  });
+
+  it('has every D3/D4 UI string in all three languages, never shaming', () => {
+    for (const lang of LANGS) {
+      for (const key of D4_KEYS) {
+        const value = t(lang, key);
+        expect(value.trim().length, `${lang}:${key}`).toBeGreaterThan(0);
+        expect(value, `${lang}:${key}`).not.toContain('undefined');
+        expect(hasShamingLanguage(value), `${lang}:${key} → ${value}`).toBe(false);
+      }
+    }
+    // Localised, not English fallbacks.
+    for (const key of ['levelTopicTitle', 'topicWork', 'prevParagraph', 'nextParagraph', 'markPracticed', 'deleteWord', 'doneTitle', 'doneAnother'] as const) {
+      expect(t('ko', key), `ko:${key}`).toMatch(/[가-힣]/);
+      expect(t('es', key), `es:${key}`).not.toBe(t('en', key));
+      expect(t('ko', key), `ko:${key}`).not.toBe(t('en', key));
+    }
+    // Topic labels are distinct and all five exist.
+    for (const lang of LANGS) {
+      const labels = (['topicWork', 'topicHome', 'topicMoney', 'topicNeighbors', 'topicEveryday'] as const).map((k) => t(lang, k));
+      expect(new Set(labels).size, lang).toBe(5);
+      expect(labels).not.toContain(t(lang, 'topicAll'));
+    }
+  });
+
+  it('keeps placeholders consistent across languages', () => {
+    const withVars: readonly MessageKey[] = [
+      'currentChoice',
+      'paragraphPosition',
+      'markPracticedAria',
+      'deleteWordAria',
+      'wordsTotal',
+      'doneStreakMany',
+      'youRead',
+      'levelLabel',
+      'doneStreakOne',
+    ];
+    for (const key of withVars) {
+      const placeholders = (text: string) => (text.match(/\{[a-z]+\}/g) ?? []).sort().join(',');
+      const en = placeholders(t('en', key));
+      for (const lang of LANGS) {
+        expect(placeholders(t(lang, key)), `${lang}:${key}`).toBe(en);
+      }
+    }
+    expect(t('ko', 'paragraphPosition', { index: 2, total: 10 })).toContain('2');
+    expect(t('ko', 'paragraphPosition', { index: 2, total: 10 })).toContain('10');
   });
 
   it('keeps the three retry messages distinct and warm (question-free of blame words)', () => {

@@ -1,6 +1,6 @@
-import type { CoachSuccess, Lang, Level, Paragraph } from '../shared/types';
+import { LEVELS, TOPICS, type CoachSuccess, type Lang, type Level, type Paragraph, type Topic, type TopicFilter } from '../shared/types';
 import { CoachError, requestCoach } from './api';
-import { PARAGRAPHS, pickParagraph } from './content';
+import { PARAGRAPHS, pickParagraph, positionOf, stepParagraph, topicCount } from './content';
 import { SPEECH_LANG, t } from './i18n';
 import {
   addReadDate,
@@ -8,11 +8,15 @@ import {
   clearProgress,
   computeStreak,
   defaultProgress,
+  filterWords,
   loadProgress,
   localDateString,
   recentWordsForCoach,
   rememberParagraph,
+  removeWord,
   saveProgress,
+  setWordPracticed,
+  wordCounts,
   type Progress,
 } from './storage';
 import { speak, stopSpeaking } from './tts';
@@ -20,7 +24,8 @@ import { classifyAttempt, type AttemptFailure } from './audio/analysis';
 import { MAX_RECORD_SECONDS, uint8ToBase64 } from './audio/wav';
 import { MicError, VoiceRecorder, type MicFailureCode, type RecordingOutcome } from './audio/recorder';
 
-type Screen = 'home' | 'level' | 'session' | 'coach' | 'done' | 'words' | 'privacy';
+type Screen = 'home' | 'level' | 'setup' | 'session' | 'coach' | 'done' | 'words' | 'privacy';
+type WordsFilter = Lang | 'all';
 type MicPhase = 'idle' | 'requesting' | 'recording' | 'processing';
 type MicFailure = AttemptFailure | MicFailureCode | 'unsupported';
 
@@ -30,6 +35,13 @@ const HIDE_KEY = 'readwith.hidden';
 const BRAND_TITLE = 'Readwith — a reading coach that never sighs';
 const LANG_LABEL: Record<Lang, string> = { en: 'English', es: 'Español', ko: '한국어' };
 const LANG_ORDER: readonly Lang[] = ['en', 'es', 'ko'];
+const TOPIC_KEY = {
+  work: 'topicWork',
+  home: 'topicHome',
+  money: 'topicMoney',
+  neighbors: 'topicNeighbors',
+  everyday: 'topicEveryday',
+} as const;
 
 interface AppState {
   progress: Progress;
@@ -46,10 +58,18 @@ interface AppState {
   pending: AbortController | null;
   micPhase: MicPhase;
   micFailure: MicFailure | null;
+  /** Where the level & topic screen returns to. */
+  setupReturn: Screen;
+  /** Language filter on the My words screen (not persisted). */
+  wordsFilter: WordsFilter;
+  /** Words newly added to My words during this session (shown on the done card). */
+  sessionAddedWords: string[];
 }
 
 let recorder: VoiceRecorder | null = null;
 let meterFrame = 0;
+/** CSS selector to focus after the next render (keyboard focus kept across re-renders). */
+let focusAfterRender: string | null = null;
 
 function initialState(): AppState {
   let hidden = false;
@@ -73,6 +93,9 @@ function initialState(): AppState {
     pending: null,
     micPhase: 'idle',
     micFailure: null,
+    setupReturn: 'home',
+    wordsFilter: 'all',
+    sessionAddedWords: [],
   };
 }
 
@@ -101,6 +124,11 @@ function lang(): Lang {
   return state.progress.lang;
 }
 
+function topicLabel(topic: TopicFilter): string {
+  const l = lang();
+  return topic === 'all' ? t(l, 'topicAll') : t(l, TOPIC_KEY[topic]);
+}
+
 const ICON = {
   eyeOff:
     '<svg class="icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8M9.9 5.2A11 11 0 0112 5c5 0 9 4.5 10 7-.4 1-1.4 2.5-3 3.9M6.3 6.3C4.3 7.7 2.9 9.8 2 12c1 2.5 5 7 10 7 1.4 0 2.7-.3 3.9-.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -118,6 +146,12 @@ const ICON = {
     '<svg class="icon" viewBox="0 0 24 24" width="36" height="36" aria-hidden="true" focusable="false"><rect x="9" y="2.5" width="6" height="11.5" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3.2M8.8 21.2h6.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   stopSquare:
     '<svg class="icon" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/></svg>',
+  chevronLeft:
+    '<svg class="icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M14.5 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  chevronRight:
+    '<svg class="icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M9.5 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  trash:
+    '<svg class="icon icon-small" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10 10.5v5.5M14 10.5v5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 
 function errorText(code: string): string {
@@ -150,6 +184,9 @@ function fluencyLabel(value: CoachSuccess['fluency']): string {
 function renderHome(): string {
   const l = lang();
   const p = state.progress;
+  const choice = p.level
+    ? t(l, 'currentChoice', { n: p.level, topic: topicLabel(p.topic) })
+    : t(l, 'chooseSettings');
   return `
     <section class="screen screen-home" aria-labelledby="home-title">
       <h1 id="home-title" class="hero-title">${esc(t(l, 'tagline'))}</h1>
@@ -157,6 +194,10 @@ function renderHome(): string {
       <button type="button" class="btn btn-primary btn-jumbo" data-action="start">
         ${ICON.play}
         <span>${esc(p.level ? t(l, 'continueReading') : t(l, 'startReading'))}</span>
+      </button>
+      <button type="button" class="choice-btn" data-action="setup" aria-label="${esc(t(l, 'chooseSettings'))}: ${esc(choice)}">
+        <span class="choice-label">${esc(choice)}</span>
+        <span class="choice-change" aria-hidden="true">${p.level ? `${esc(t(l, 'chooseSettings'))} ›` : '›'}</span>
       </button>
       <div class="home-links">
         <button type="button" class="btn btn-ghost" data-action="words">
@@ -197,6 +238,40 @@ function renderLevel(): string {
           .join('')}
       </div>
       <button type="button" class="btn btn-ghost btn-wide" data-action="pick-level" data-level="1">${esc(t(l, 'levelNotSure'))}</button>
+    </section>`;
+}
+
+function renderSetup(): string {
+  const l = lang();
+  const p = state.progress;
+  const level = p.level ?? 1;
+  const topic = p.topic;
+  return `
+    <section class="screen screen-setup" aria-labelledby="setup-title">
+      <button type="button" class="btn-back" data-action="setup-back" aria-label="${esc(t(l, 'back'))}">${ICON.arrowLeft}</button>
+      <h1 id="setup-title" class="screen-title">${esc(t(l, 'levelTopicTitle'))}</h1>
+      <p class="muted">${esc(t(l, 'levelTopicHint'))}</p>
+      <div class="choice-group" role="group" aria-labelledby="level-group-label">
+        <h2 id="level-group-label" class="field-label">${esc(t(l, 'levelGroupLabel'))}</h2>
+        <div class="chip-row">
+          ${LEVELS.map(
+            (n) =>
+              `<button type="button" class="chip ${level === n ? 'is-active' : ''}" data-action="set-level" data-level="${n}" aria-pressed="${level === n}">${esc(t(l, 'levelLabel', { n }))}</button>`,
+          ).join('')}
+        </div>
+      </div>
+      <div class="choice-group" role="group" aria-labelledby="topic-group-label">
+        <h2 id="topic-group-label" class="field-label">${esc(t(l, 'topicGroupLabel'))}</h2>
+        <div class="chip-row">
+          <button type="button" class="chip ${topic === 'all' ? 'is-active' : ''}" data-action="set-topic" data-topic="all" aria-pressed="${topic === 'all'}">${esc(t(l, 'topicAll'))}</button>
+          ${TOPICS.map((tp) => {
+            const count = topicCount(lang(), level, tp);
+            const active = topic === tp;
+            return `<button type="button" class="chip ${active ? 'is-active' : ''}" data-action="set-topic" data-topic="${tp}" aria-pressed="${active}"${count === 0 ? ' disabled' : ''}>${esc(t(l, TOPIC_KEY[tp]))} <span class="chip-count" aria-hidden="true">${count}</span></button>`;
+          }).join('')}
+        </div>
+      </div>
+      <button type="button" class="btn btn-primary btn-wide" data-action="apply-setup">${esc(t(l, 'applySetup'))}</button>
     </section>`;
 }
 
@@ -281,16 +356,30 @@ function renderSession(): string {
   const micBusy = state.micPhase !== 'idle';
   const disabled = state.loading || micBusy ? 'disabled' : '';
   const listenDisabled = micBusy ? 'disabled' : '';
+  const pos = positionOf(paragraph, state.progress.topic);
+  const prev = stepParagraph(paragraph, -1, state.progress.topic);
+  const next = stepParagraph(paragraph, 1, state.progress.topic);
+  const position = pos.index >= 0 ? t(l, 'paragraphPosition', { index: pos.index + 1, total: pos.total }) : '';
+  const tags = t(l, 'currentChoice', { n: paragraph.level, topic: topicLabel(paragraph.topic) });
   return `
     <section class="screen" aria-labelledby="session-title">
       <div class="session-head">
         <button type="button" class="btn-back" data-action="home" aria-label="${esc(t(l, 'back'))}">${ICON.arrowLeft}</button>
-        <span class="pill">${esc(t(l, 'levelLabel', { n: paragraph.level }))}</span>
+        <button type="button" class="pill pill-btn" data-action="setup" aria-label="${esc(t(l, 'chooseSettings'))}: ${esc(tags)}">${esc(tags)}</button>
       </div>
       <h1 id="session-title" class="section-label">${esc(t(l, 'readAloudHeading'))}</h1>
       <article class="sentence-card">
         <p class="sentence" lang="${paragraph.lang}">${esc(paragraph.text)}</p>
       </article>
+      <div class="para-nav">
+        <button type="button" class="btn btn-ghost btn-nav" data-action="prev-paragraph" ${prev ? '' : 'disabled'}>
+          ${ICON.chevronLeft}<span>${esc(t(l, 'prevParagraph'))}</span>
+        </button>
+        <span class="para-pos" aria-live="polite">${esc(position)}</span>
+        <button type="button" class="btn btn-ghost btn-nav" data-action="next-paragraph" ${next ? '' : 'disabled'}>
+          <span>${esc(t(l, 'nextParagraph'))}</span>${ICON.chevronRight}
+        </button>
+      </div>
       <div class="audio-actions">
         <button type="button" class="btn btn-listen" data-action="${listening ? 'stop-speech' : 'listen'}" ${listenDisabled}>
           ${ICON.speaker}<span>${esc(listening ? t(l, 'stop') : t(l, 'listen'))}</span>
@@ -371,38 +460,91 @@ function renderDone(): string {
   const p = state.progress;
   const today = localDateString();
   const streak = computeStreak(p.readDates, today);
+  const streakNote = streak >= 2 ? t(l, 'doneStreakMany', { n: streak }) : streak === 1 ? t(l, 'doneStreakOne') : t(l, 'doneNoStreak');
+  const added = state.sessionAddedWords;
   return `
     <section class="screen screen-done" aria-labelledby="done-title">
-      <div class="done-mark" aria-hidden="true">${ICON.check}</div>
-      <h1 id="done-title" class="screen-title">${esc(t(l, 'doneTitle'))}</h1>
-      <p class="lead">${esc(t(l, 'doneBody'))}</p>
-      <div class="stats">
-        <div class="stat"><span class="stat-num">${p.readDates.length}</span><span class="stat-label">${esc(t(l, 'daysRead'))}</span></div>
-        <div class="stat"><span class="stat-num">${streak}</span><span class="stat-label">${esc(t(l, 'streak'))}</span></div>
+      <div class="done-card">
+        <div class="done-mark" aria-hidden="true">${ICON.check}</div>
+        <h1 id="done-title" class="screen-title">${esc(t(l, 'doneTitle'))}</h1>
+        <p class="lead center">${esc(t(l, 'doneBody'))}</p>
+        <p class="streak-note">${esc(streakNote)}</p>
+        <div class="stats">
+          <div class="stat"><span class="stat-num">${streak}</span><span class="stat-label">${esc(t(l, 'streak'))}</span></div>
+          <div class="stat"><span class="stat-num">${p.readDates.length}</span><span class="stat-label">${esc(t(l, 'daysRead'))}</span></div>
+          <div class="stat"><span class="stat-num">${p.words.length}</span><span class="stat-label">${esc(t(l, 'myWords'))}</span></div>
+        </div>
+        ${
+          added.length > 0
+            ? `<div class="done-words">
+          <h2 class="card-title">${esc(t(l, 'newWordsLabel'))}</h2>
+          <div class="word-chips">
+            ${added
+              .map(
+                (word) =>
+                  `<button type="button" class="word-chip" data-action="say-word" data-word="${esc(word)}" data-lang="${state.paragraph?.lang ?? lang()}" aria-label="${esc(word)} — ${esc(t(l, 'voicesNote'))}">${esc(word)}${ICON.word}</button>`,
+              )
+              .join('')}
+          </div>
+        </div>`
+            : ''
+        }
       </div>
-      <button type="button" class="btn btn-primary btn-wide" data-action="home">${esc(t(l, 'backHome'))}</button>
+      <div class="actions">
+        <button type="button" class="btn btn-primary btn-wide" data-action="start">${esc(t(l, 'doneAnother'))}</button>
+        <button type="button" class="btn btn-ghost btn-wide" data-action="home">${esc(t(l, 'backHome'))}</button>
+      </div>
     </section>`;
 }
 
 function renderWords(): string {
   const l = lang();
-  const words = [...state.progress.words].reverse();
+  const p = state.progress;
+  const filter = state.wordsFilter;
+  const counts = wordCounts(p.words);
+  const words = filterWords(p.words, filter);
+  const filters: readonly WordsFilter[] = ['all', 'en', 'es', 'ko'];
+  const filterLabel = (f: WordsFilter): string => (f === 'all' ? t(l, 'wordsAll') : LANG_LABEL[f]);
   return `
     <section class="screen" aria-labelledby="words-title">
       <button type="button" class="btn-back" data-action="home" aria-label="${esc(t(l, 'back'))}">${ICON.arrowLeft}</button>
       <h1 id="words-title" class="screen-title">${esc(t(l, 'wordsTitle'))}</h1>
+      <p class="muted">${esc(t(l, 'wordsTotal', { n: p.words.length }))}</p>
       ${
-        words.length === 0
+        p.words.length === 0
           ? `<p class="muted">${esc(t(l, 'wordsEmpty'))}</p>`
-          : `<p class="muted">${esc(t(l, 'wordsHint'))}</p>
-      <div class="word-chips">
-        ${words
+          : `<div class="filter-row" role="group" aria-label="${esc(t(l, 'wordsFilterLabel'))}">
+        ${filters
           .map(
-            (w) =>
-              `<button type="button" class="word-chip" data-action="say-word" data-word="${esc(w.word)}" data-lang="${w.lang}" aria-label="${esc(w.word)} — ${esc(t(l, 'voicesNote'))}">${esc(w.word)}${ICON.word}</button>`,
+            (f) =>
+              `<button type="button" class="chip ${filter === f ? 'is-active' : ''}" data-action="words-filter" data-filter="${f}" aria-pressed="${filter === f}">${esc(filterLabel(f))} <span class="chip-count" aria-hidden="true">${counts[f]}</span></button>`,
           )
           .join('')}
-      </div>`
+      </div>
+      ${
+        words.length === 0
+          ? `<p class="muted">${esc(t(l, 'wordsEmptyFilter'))}</p>`
+          : `<p class="muted">${esc(t(l, 'wordsHint'))}</p>
+      <ul class="word-list">
+        ${words
+          .map((w) => {
+            const practiced = w.practiced === true;
+            return `<li class="word-item${practiced ? ' is-practiced' : ''}">
+            <div class="word-item-top">
+              <button type="button" class="word-say" data-action="say-word" data-word="${esc(w.word)}" data-lang="${w.lang}" aria-label="${esc(w.word)} — ${esc(t(l, 'voicesNote'))}">
+                <span class="word-text">${esc(w.word)}</span>${ICON.word}
+              </button>
+              <span class="word-lang" aria-hidden="true">${esc(LANG_LABEL[w.lang])}</span>
+            </div>
+            <div class="word-item-actions">
+              <button type="button" class="word-act${practiced ? ' is-done' : ''}" data-action="word-practice" data-word="${esc(w.word)}" data-lang="${w.lang}" aria-pressed="${practiced}" aria-label="${esc(t(l, 'markPracticedAria', { word: w.word }))}">${practiced ? `✓ ${esc(t(l, 'practiced'))}` : esc(t(l, 'markPracticed'))}</button>
+              <button type="button" class="word-act word-act-del" data-action="word-delete" data-word="${esc(w.word)}" data-lang="${w.lang}" aria-label="${esc(t(l, 'deleteWordAria', { word: w.word }))}">${ICON.trash}<span>${esc(t(l, 'deleteWord'))}</span></button>
+            </div>
+          </li>`;
+          })
+          .join('')}
+      </ul>`
+      }`
       }
       <button type="button" class="btn btn-danger-ghost btn-wide" data-action="clear">${esc(t(l, 'clearData'))}</button>
     </section>`;
@@ -446,6 +588,8 @@ function screenHtml(): string {
       return renderHome();
     case 'level':
       return renderLevel();
+    case 'setup':
+      return renderSetup();
     case 'session':
       return renderSession();
     case 'coach':
@@ -487,12 +631,23 @@ function render(focus = false): void {
       </div>`;
   }
 
-  if (focus) {
+  const target = focusAfterRender ?? (focus ? '#main' : null);
+  focusAfterRender = null;
+  if (target) {
     requestAnimationFrame(() => {
-      const main = document.getElementById('main');
-      if (main) main.focus({ preventScroll: false });
+      const el = document.querySelector<HTMLElement>(target);
+      if (el && !el.hasAttribute('disabled')) el.focus({ preventScroll: false });
+      else document.getElementById('main')?.focus({ preventScroll: false });
     });
   }
+}
+
+function keepFocus(selector: string): void {
+  focusAfterRender = selector;
+}
+
+function selectorFor(attr: 'word-practice' | 'words-filter' | 'set-level' | 'set-topic', value: string): string {
+  return `[data-action="${attr}"][data-${attr === 'word-practice' ? 'word' : attr === 'words-filter' ? 'filter' : attr === 'set-level' ? 'level' : 'topic'}="${CSS.escape(value)}"]`;
 }
 
 // ------------------------------------------------------------------ actions
@@ -501,27 +656,60 @@ function go(screen: Screen): void {
   cancelMicrophone();
   stopSpeaking();
   state.speaking = false;
+  if (state.pending) {
+    state.pending.abort();
+    state.pending = null;
+    state.loading = false;
+  }
   state.screen = screen;
   render(true);
 }
 
-function startSession(): void {
-  const p = state.progress;
-  const paragraph = pickParagraph(lang(), p.level ?? 1, p.recentParagraphIds);
-  if (!paragraph) {
-    go('home');
-    return;
+/** Load a paragraph into the session and reset everything tied to the last one. */
+function loadParagraph(paragraph: Paragraph): void {
+  cancelMicrophone();
+  stopSpeaking();
+  state.speaking = false;
+  if (state.pending) {
+    state.pending.abort();
+    state.pending = null;
+    state.loading = false;
   }
   state.paragraph = paragraph;
-  rememberParagraph(p, paragraph.id);
-  saveProgress(p);
+  rememberParagraph(state.progress, paragraph.id);
+  saveProgress(state.progress);
   state.transcript = '';
   state.coach = null;
   state.errorCode = null;
   state.ttsMessage = null;
   state.micFailure = null;
   state.micPhase = 'idle';
+}
+
+function startSession(): void {
+  const p = state.progress;
+  const paragraph = pickParagraph(lang(), p.level ?? 1, p.recentParagraphIds, p.topic);
+  if (!paragraph) {
+    go('home');
+    return;
+  }
+  state.sessionAddedWords = [];
+  loadParagraph(paragraph);
   go('session');
+}
+
+/** Move to the previous / next paragraph in the current practice pool. */
+function navigateParagraph(direction: -1 | 1): void {
+  const current = state.paragraph;
+  if (!current || state.screen !== 'session') return;
+  const next = stepParagraph(current, direction, state.progress.topic);
+  if (!next) return;
+  loadParagraph(next);
+  const sameSelector = `[data-action="${direction === -1 ? 'prev-paragraph' : 'next-paragraph'}"]`;
+  // If the same button is now disabled (end of the pool), keep focus on <main>.
+  const after = stepParagraph(next, direction, state.progress.topic);
+  keepFocus(after ? sameSelector : '#main');
+  render();
 }
 
 function speakSentence(rate: number): void {
@@ -755,7 +943,8 @@ async function submitAudioCoach(wav: Uint8Array): Promise<void> {
     }
     state.micPhase = 'idle';
     state.coach = result;
-    addWords(state.progress, result.words_to_practice, paragraph.lang);
+    const added = addWords(state.progress, result.words_to_practice, paragraph.lang);
+    state.sessionAddedWords = [...new Set([...state.sessionAddedWords, ...added])];
     saveProgress(state.progress);
     go('coach');
   } catch (error) {
@@ -812,7 +1001,8 @@ async function submitCoach(): Promise<void> {
     state.pending = null;
     state.loading = false;
     state.coach = result;
-    addWords(state.progress, result.words_to_practice, paragraph.lang);
+    const added = addWords(state.progress, result.words_to_practice, paragraph.lang);
+    state.sessionAddedWords = [...new Set([...state.sessionAddedWords, ...added])];
     saveProgress(state.progress);
     go('coach');
   } catch (error) {
@@ -847,6 +1037,8 @@ function clearAll(): void {
   state.transcript = '';
   state.errorCode = null;
   state.micFailure = null;
+  state.wordsFilter = 'all';
+  state.sessionAddedWords = [];
   go('home');
 }
 
@@ -910,7 +1102,11 @@ function handleAction(action: string, element: HTMLElement): void {
       const next = element.dataset.lang as Lang | undefined;
       if (next && LANG_ORDER.includes(next)) {
         state.progress.lang = next;
+        if (state.progress.level && state.progress.topic !== 'all' && topicCount(next, state.progress.level, state.progress.topic) === 0) {
+          state.progress.topic = 'all';
+        }
         saveProgress(state.progress);
+        keepFocus(`[data-action="set-lang"][data-lang="${next}"]`);
         render();
       }
       break;
@@ -918,10 +1114,89 @@ function handleAction(action: string, element: HTMLElement): void {
     case 'pick-level': {
       const value = Number(element.dataset.level);
       if (value >= 1 && value <= 5) {
-        state.progress.level = Math.round(value) as Level;
+        const level = Math.round(value) as Level;
+        state.progress.level = level;
+        if (state.progress.topic !== 'all' && topicCount(lang(), level, state.progress.topic) === 0) {
+          state.progress.topic = 'all';
+        }
         saveProgress(state.progress);
         startSession();
       }
+      break;
+    }
+    case 'setup':
+      if (state.screen !== 'setup') state.setupReturn = state.screen;
+      go('setup');
+      break;
+    case 'setup-back':
+      go(state.setupReturn === 'setup' ? 'home' : state.setupReturn);
+      break;
+    case 'set-level': {
+      const value = Number(element.dataset.level);
+      if (value >= 1 && value <= 5) {
+        const level = Math.round(value) as Level;
+        state.progress.level = level;
+        if (state.progress.topic !== 'all' && topicCount(lang(), level, state.progress.topic) === 0) {
+          state.progress.topic = 'all';
+        }
+        saveProgress(state.progress);
+        keepFocus(selectorFor('set-level', String(level)));
+        render();
+      }
+      break;
+    }
+    case 'set-topic': {
+      const value = element.dataset.topic;
+      const next: TopicFilter | null = value === 'all' ? 'all' : (TOPICS as readonly string[]).includes(value ?? '') ? (value as Topic) : null;
+      if (next) {
+        state.progress.topic = next;
+        saveProgress(state.progress);
+        keepFocus(selectorFor('set-topic', next));
+        render();
+      }
+      break;
+    }
+    case 'apply-setup': {
+      if (state.progress.level === null) state.progress.level = 1;
+      saveProgress(state.progress);
+      startSession();
+      break;
+    }
+    case 'prev-paragraph':
+      navigateParagraph(-1);
+      break;
+    case 'next-paragraph':
+      navigateParagraph(1);
+      break;
+    case 'words-filter': {
+      const value = element.dataset.filter;
+      if (value === 'all' || (value && LANG_ORDER.includes(value as Lang))) {
+        state.wordsFilter = value as WordsFilter;
+        keepFocus(selectorFor('words-filter', value));
+        render();
+      }
+      break;
+    }
+    case 'word-practice': {
+      const word = element.dataset.word ?? '';
+      const wordLang = element.dataset.lang as Lang | undefined;
+      if (!word || !wordLang) break;
+      const item = state.progress.words.find((w) => w.word.toLowerCase() === word.toLowerCase() && w.lang === wordLang);
+      if (!item) break;
+      const nowPracticed = !item.practiced;
+      setWordPracticed(state.progress, word, wordLang, nowPracticed);
+      saveProgress(state.progress);
+      keepFocus(`[data-action="word-practice"][data-word="${CSS.escape(word)}"][data-lang="${wordLang}"]`);
+      render();
+      break;
+    }
+    case 'word-delete': {
+      const word = element.dataset.word ?? '';
+      const wordLang = element.dataset.lang as Lang | undefined;
+      if (!word || !wordLang) break;
+      removeWord(state.progress, word, wordLang);
+      saveProgress(state.progress);
+      render(true);
       break;
     }
     case 'listen':
