@@ -6,6 +6,8 @@ A patient voice reading coach for adults who never learned to read. Read a sente
 
 Built for the **Build the future with the Gemini API: New Year Virtual Hackathon** (Google DeepMind × Cerebral Valley, January 2027).
 
+**Live:** https://readwith.198km.workers.dev (Cloudflare Worker, free plan)
+
 > **Why.** About 750 million adults (UNESCO) lack basic literacy. Adults cannot go back to school, and most apps feel like a place where you are *tested* — so people stay away. Readwith is a quiet, three-minute daily practice that fits in one hand, hides in one tap, and never makes anyone feel small.
 
 ---
@@ -14,7 +16,7 @@ Built for the **Build the future with the Gemini API: New Year Virtual Hackathon
 
 | Stage | What it is | State |
 | --- | --- | --- |
-| **D1 (this commit)** | Repository, Vite + TypeScript SPA shell, Worker API (`POST /api/coach`) with the official `@google/genai` SDK, fallback chain, rate limit, budget, deterministic word recount, tests, live Gemini smoke test | **Done** |
+| **D1 (this commit)** | Repository, Vite + TypeScript SPA shell, Worker API (`POST /api/coach`) with the official `@google/genai` SDK, fallback chain, rate limit, budget, deterministic word recount, tests, live Gemini smoke test, **deployed live on Cloudflare Workers** | **Done** |
 | D2 | Microphone → 16 kHz mono WAV → Worker → Gemini → coach card loop in a real browser | Next |
 | D3 | Full session UX, screenshots, 375 px mobile pass | Planned |
 | D4 | 100-paragraph content bank (5 levels × 5 topics × 4 per level, per language), My words, spaced review | Planned |

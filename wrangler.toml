@@ -11,12 +11,11 @@ binding = "ASSETS"
 not_found_handling = "single-page-application"
 
 # KV holds rate-limit counters, the daily budget counter and the typed-practice
-# answer cache. Create it with:
-#   wrangler kv namespace create READWITH_KV
-# and paste the returned id below.
+# answer cache. Create a namespace with `wrangler kv namespace create READWITH_KV`
+# and paste its id below (the id below is the Readwith production namespace).
 [[kv_namespaces]]
 binding = "READWITH_KV"
-id = "REPLACE_WITH_KV_NAMESPACE_ID"
+id = "9b7cc3cececc45979a10a02115a9c080"
 
 [vars]
 # Free-tier protection knobs (defaults shown; override per environment if needed)
