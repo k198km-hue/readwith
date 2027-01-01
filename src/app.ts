@@ -16,8 +16,15 @@ import {
   type Progress,
 } from './storage';
 import { speak, stopSpeaking } from './tts';
+import { classifyAttempt, type AttemptFailure } from './audio/analysis';
+import { MAX_RECORD_SECONDS, uint8ToBase64 } from './audio/wav';
+import { MicError, VoiceRecorder, type MicFailureCode, type RecordingOutcome } from './audio/recorder';
 
 type Screen = 'home' | 'level' | 'session' | 'coach' | 'done' | 'words' | 'privacy';
+type MicPhase = 'idle' | 'requesting' | 'recording' | 'processing';
+type MicFailure = AttemptFailure | MicFailureCode | 'unsupported';
+
+const WAVE_BAR_COUNT = 20;
 
 const HIDE_KEY = 'readwith.hidden';
 const BRAND_TITLE = 'Readwith — a reading coach that never sighs';
@@ -37,7 +44,12 @@ interface AppState {
   speaking: boolean;
   ttsMessage: string | null;
   pending: AbortController | null;
+  micPhase: MicPhase;
+  micFailure: MicFailure | null;
 }
+
+let recorder: VoiceRecorder | null = null;
+let meterFrame = 0;
 
 function initialState(): AppState {
   let hidden = false;
@@ -59,6 +71,8 @@ function initialState(): AppState {
     speaking: false,
     ttsMessage: null,
     pending: null,
+    micPhase: 'idle',
+    micFailure: null,
   };
 }
 
@@ -100,6 +114,10 @@ const ICON = {
     '<svg class="icon" viewBox="0 0 24 24" width="34" height="34" aria-hidden="true" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   word:
     '<svg class="icon icon-small" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M15.5 9.5a3.5 3.5 0 010 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  mic:
+    '<svg class="icon" viewBox="0 0 24 24" width="36" height="36" aria-hidden="true" focusable="false"><rect x="9" y="2.5" width="6" height="11.5" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3.2M8.8 21.2h6.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  stopSquare:
+    '<svg class="icon" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/></svg>',
 };
 
 function errorText(code: string): string {
@@ -182,12 +200,87 @@ function renderLevel(): string {
     </section>`;
 }
 
+function renderMicZone(): string {
+  const l = lang();
+  if (state.micPhase === 'recording') {
+    const bars = Array.from({ length: WAVE_BAR_COUNT }, () => '<span class="wave-bar"></span>').join('');
+    return `
+      <div class="mic-panel is-live">
+        <div class="rec-live">
+          <div class="waveform" id="waveform" aria-hidden="true">${bars}</div>
+          <p class="rec-timer" aria-hidden="true"><span id="rec-timer">0:00</span><span class="rec-limit"> / ${esc(formatSeconds(MAX_RECORD_SECONDS))}</span></p>
+          <p class="rec-status" id="rec-status" role="status" aria-live="polite">${esc(t(l, 'recordingNow'))}</p>
+        </div>
+        <button type="button" class="btn btn-mic is-recording" data-action="stop-recording">
+          <span class="mic-orb" aria-hidden="true">${ICON.stopSquare}</span>
+          <span class="mic-label">${esc(t(l, 'stop'))}</span>
+        </button>
+      </div>`;
+  }
+  if (state.micPhase === 'requesting' || state.micPhase === 'processing') {
+    const label = state.micPhase === 'requesting' ? t(l, 'readAloud') : t(l, 'processingAudio');
+    return `
+      <div class="mic-panel">
+        <button type="button" class="btn btn-mic" disabled aria-busy="true">
+          <span class="mic-orb" aria-hidden="true"><span class="spinner" aria-hidden="true"></span></span>
+          <span class="mic-label">${esc(label)}</span>
+        </button>
+      </div>`;
+  }
+  if (state.micFailure) {
+    const copy = failureCopy(state.micFailure);
+    const canRetry = state.micFailure !== 'unsupported';
+    return `
+      <div class="mic-fail" role="alert">
+        <h2 class="mic-fail-title">${esc(copy.title)}</h2>
+        <p class="mic-fail-body">${esc(copy.body)}</p>
+        <div class="mic-fail-actions">
+          ${canRetry ? `<button type="button" class="btn btn-primary btn-small" data-action="start-recording">${esc(t(l, 'tryAgain'))}</button>` : ''}
+          <button type="button" class="btn btn-ghost btn-small" data-action="type-instead">${esc(t(l, 'typeInstead'))}</button>
+        </div>
+      </div>`;
+  }
+  const busy = state.loading ? 'disabled' : '';
+  return `
+    <div class="mic-panel">
+      <button type="button" class="btn btn-mic" data-action="start-recording" ${busy}>
+        <span class="mic-orb" aria-hidden="true">${ICON.mic}</span>
+        <span class="mic-label">${esc(t(l, 'readAloud'))}</span>
+      </button>
+      <p class="mic-sub">${esc(t(l, 'readAloudSub'))}</p>
+      <p class="mic-privacy">${esc(t(l, 'micPrivacy'))}</p>
+    </div>`;
+}
+
+function failureCopy(kind: MicFailure): { title: string; body: string } {
+  const l = lang();
+  switch (kind) {
+    case 'silent':
+      return { title: t(l, 'failSilentTitle'), body: t(l, 'failSilentBody') };
+    case 'too_short':
+      return { title: t(l, 'failShortTitle'), body: t(l, 'failShortBody') };
+    case 'unclear':
+      return { title: t(l, 'failUnclearTitle'), body: t(l, 'failUnclearBody') };
+    case 'permission_denied':
+      return { title: t(l, 'failPermissionTitle'), body: t(l, 'failPermissionBody') };
+    case 'unsupported':
+      return { title: t(l, 'failUnsupportedTitle'), body: t(l, 'failUnsupportedBody') };
+    case 'decode_failed':
+    case 'empty':
+      return { title: t(l, 'failDecodeTitle'), body: t(l, 'failDecodeBody') };
+    default:
+      return { title: t(l, 'failUnavailableTitle'), body: t(l, 'failUnavailableBody') };
+  }
+}
+
 function renderSession(): string {
   const l = lang();
   const paragraph = state.paragraph;
   if (!paragraph) return renderHome();
   const listening = state.speaking;
-  const disabled = state.loading ? 'disabled' : '';
+  const micBusy = state.micPhase !== 'idle';
+  const disabled = state.loading || micBusy ? 'disabled' : '';
+  const listenDisabled = micBusy ? 'disabled' : '';
   return `
     <section class="screen" aria-labelledby="session-title">
       <div class="session-head">
@@ -199,15 +292,15 @@ function renderSession(): string {
         <p class="sentence" lang="${paragraph.lang}">${esc(paragraph.text)}</p>
       </article>
       <div class="audio-actions">
-        <button type="button" class="btn btn-listen" data-action="${listening ? 'stop-speech' : 'listen'}">
+        <button type="button" class="btn btn-listen" data-action="${listening ? 'stop-speech' : 'listen'}" ${listenDisabled}>
           ${ICON.speaker}<span>${esc(listening ? t(l, 'stop') : t(l, 'listen'))}</span>
         </button>
-        <button type="button" class="btn btn-ghost btn-small" data-action="listen-slow">${esc(t(l, 'listenSlow'))}</button>
+        <button type="button" class="btn btn-ghost btn-small" data-action="listen-slow" ${listenDisabled}>${esc(t(l, 'listenSlow'))}</button>
       </div>
       <p class="muted center" role="status" aria-live="polite">${listening ? esc(t(l, 'listening')) : ''}</p>
       ${state.ttsMessage ? `<p class="notice">${esc(state.ttsMessage)}</p>` : ''}
       <p class="muted">${esc(t(l, 'readAloudHint'))}</p>
-
+      ${renderMicZone()}
       <section class="read-card" aria-labelledby="type-label">
         <p class="note">${esc(t(l, 'textPracticeNote'))}</p>
         <label id="type-label" class="field-label" for="transcript">${esc(t(l, 'typeLabel'))}</label>
@@ -405,6 +498,7 @@ function render(focus = false): void {
 // ------------------------------------------------------------------ actions
 
 function go(screen: Screen): void {
+  cancelMicrophone();
   stopSpeaking();
   state.speaking = false;
   state.screen = screen;
@@ -425,6 +519,8 @@ function startSession(): void {
   state.coach = null;
   state.errorCode = null;
   state.ttsMessage = null;
+  state.micFailure = null;
+  state.micPhase = 'idle';
   go('session');
 }
 
@@ -455,6 +551,230 @@ function speakSentence(rate: number): void {
 function speakWord(word: string, wordLang: Lang): void {
   if (!word) return;
   speak(word, { langTag: SPEECH_LANG[wordLang] ?? SPEECH_LANG[lang()], rate: 0.6 });
+}
+
+// --------------------------------------------------------------- microphone
+
+function formatSeconds(totalSeconds: number): string {
+  const seconds = Math.max(0, Math.floor(totalSeconds));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+function stopMeter(): void {
+  if (meterFrame) {
+    cancelAnimationFrame(meterFrame);
+    meterFrame = 0;
+  }
+}
+
+function startMeter(): void {
+  stopMeter();
+  const bars = Array.from(document.querySelectorAll<HTMLElement>('#waveform .wave-bar'));
+  const timer = document.getElementById('rec-timer');
+  const weights = bars.map((_, i) => 0.45 + 0.55 * Math.abs(Math.sin(i * 1.7 + 0.6)));
+  let lastSecond = -1;
+  const tick = (): void => {
+    if (state.micPhase !== 'recording' || !recorder) {
+      meterFrame = 0;
+      return;
+    }
+    const level = recorder.level();
+    const elapsed = recorder.elapsedMs();
+    if (timer) {
+      const second = Math.floor(elapsed / 1000);
+      if (second !== lastSecond) {
+        lastSecond = second;
+        timer.textContent = formatSeconds(elapsed / 1000);
+      }
+    }
+    const phase = performance.now() / 120;
+    bars.forEach((bar, i) => {
+      const wobble = 0.55 + 0.45 * Math.sin(phase + i * 0.9);
+      const height = Math.max(0.12, Math.min(1, level * (weights[i] ?? 0.7) * wobble * 1.15));
+      bar.style.height = `${(height * 100).toFixed(1)}%`;
+      bar.classList.toggle('is-on', height > 0.18);
+    });
+    meterFrame = requestAnimationFrame(tick);
+  };
+  meterFrame = requestAnimationFrame(tick);
+}
+
+/** Stop any recording or pending microphone request right now. */
+function cancelMicrophone(): void {
+  stopMeter();
+  if (recorder) {
+    const active = recorder;
+    recorder = null;
+    active.cancel();
+  }
+  state.micPhase = 'idle';
+}
+
+function focusAction(action: string): void {
+  requestAnimationFrame(() => {
+    const el = document.querySelector<HTMLElement>(`[data-action="${action}"]`);
+    if (el) el.focus({ preventScroll: false });
+  });
+}
+
+function afterMicFailureFocus(): void {
+  focusAction(state.micFailure === 'unsupported' ? 'type-instead' : 'start-recording');
+}
+
+function mapMicFailure(code: MicFailureCode): MicFailure {
+  if (code === 'permission_denied') return 'permission_denied';
+  if (code === 'unsupported') return 'unsupported';
+  if (code === 'unavailable') return 'unavailable';
+  return 'decode_failed';
+}
+
+async function startRecording(): Promise<void> {
+  if (state.micPhase !== 'idle' || state.loading) return;
+  if (!VoiceRecorder.supported()) {
+    state.micFailure = 'unsupported';
+    render();
+    afterMicFailureFocus();
+    return;
+  }
+  stopSpeaking();
+  state.speaking = false;
+  state.ttsMessage = null;
+  state.errorCode = null;
+  state.micFailure = null;
+  state.micPhase = 'requesting';
+  render();
+
+  const next = new VoiceRecorder({
+    onAutoStop: () => {
+      void stopRecording();
+    },
+  });
+  recorder = next;
+  try {
+    await next.start();
+  } catch (error) {
+    if (recorder === next) recorder = null;
+    next.cancel();
+    if (state.hidden || state.screen !== 'session') {
+      state.micPhase = 'idle';
+      return;
+    }
+    state.micPhase = 'idle';
+    state.micFailure = error instanceof MicError ? mapMicFailure(error.code) : 'unsupported';
+    render();
+    afterMicFailureFocus();
+    return;
+  }
+  // Hidden, Esc or navigating away while the permission prompt was open:
+  // stop the tracks that just started and never show the recorder.
+  if (recorder !== next || state.hidden || state.screen !== 'session') {
+    if (recorder === next) recorder = null;
+    next.cancel();
+    return;
+  }
+  state.micPhase = 'recording';
+  render();
+  startMeter();
+  focusAction('stop-recording');
+}
+
+async function stopRecording(): Promise<void> {
+  if (state.micPhase !== 'recording' || !recorder) return;
+  const active = recorder;
+  stopMeter();
+  state.micPhase = 'processing';
+  render();
+
+  let outcome: RecordingOutcome;
+  try {
+    outcome = await active.stop();
+  } catch (error) {
+    if (recorder === active) recorder = null;
+    active.cancel();
+    if (state.hidden || state.screen !== 'session') {
+      state.micPhase = 'idle';
+      return;
+    }
+    state.micPhase = 'idle';
+    state.micFailure = error instanceof MicError ? mapMicFailure(error.code) : 'decode_failed';
+    render();
+    afterMicFailureFocus();
+    return;
+  }
+  if (recorder === active) recorder = null;
+  // Hide/Esc while the recording was being decoded: throw it away, send nothing.
+  if (state.hidden || state.screen !== 'session') {
+    state.micPhase = 'idle';
+    return;
+  }
+
+  const verdict = classifyAttempt(outcome.metrics);
+  if (verdict !== 'ok') {
+    state.micPhase = 'idle';
+    state.micFailure = verdict;
+    render();
+    afterMicFailureFocus();
+    return;
+  }
+  await submitAudioCoach(outcome.wav);
+}
+
+async function submitAudioCoach(wav: Uint8Array): Promise<void> {
+  const paragraph = state.paragraph;
+  if (!paragraph || state.loading) return;
+  state.micPhase = 'processing';
+  state.loading = true;
+  state.errorCode = null;
+  state.coach = null;
+  state.micFailure = null;
+  render();
+
+  const controller = new AbortController();
+  state.pending = controller;
+  try {
+    const result = await requestCoach(
+      {
+        targetId: paragraph.id,
+        audio: { mimeType: 'audio/wav', dataBase64: uint8ToBase64(wav) },
+        lang: lang(),
+        ...(state.progress.level ? { level: state.progress.level } : {}),
+        recentWords: recentWordsForCoach(state.progress, paragraph.lang),
+      },
+      controller.signal,
+    );
+    if (state.pending !== controller) return;
+    state.pending = null;
+    state.loading = false;
+    if (result.heard_text.trim().length === 0) {
+      // Nothing was heard: treat it as the warm "let's try a little closer" retry.
+      state.micPhase = 'idle';
+      state.micFailure = 'unclear';
+      render();
+      afterMicFailureFocus();
+      return;
+    }
+    state.micPhase = 'idle';
+    state.coach = result;
+    addWords(state.progress, result.words_to_practice, paragraph.lang);
+    saveProgress(state.progress);
+    go('coach');
+  } catch (error) {
+    if (state.pending !== controller) return;
+    state.pending = null;
+    state.loading = false;
+    state.micPhase = 'idle';
+    if (error instanceof Error && error.name === 'AbortError') return;
+    const code = error instanceof CoachError ? error.code : 'internal_error';
+    if (code === 'audio_too_short') {
+      state.micFailure = 'too_short';
+    } else if (code === 'unsupported_audio' || code === 'payload_too_large') {
+      state.micFailure = 'decode_failed';
+    } else {
+      state.errorCode = code;
+    }
+    render();
+    if (state.micFailure) afterMicFailureFocus();
+  }
 }
 
 async function submitCoach(): Promise<void> {
@@ -516,6 +836,7 @@ function finishSession(): void {
 function clearAll(): void {
   const l = lang();
   if (!window.confirm(t(l, 'clearConfirm'))) return;
+  cancelMicrophone();
   clearProgress();
   const fresh = defaultProgress();
   fresh.lang = l;
@@ -525,6 +846,7 @@ function clearAll(): void {
   state.coach = null;
   state.transcript = '';
   state.errorCode = null;
+  state.micFailure = null;
   go('home');
 }
 
@@ -533,6 +855,9 @@ function hide(): void {
   state.returnScreen = state.screen;
   state.hidden = true;
   state.speaking = false;
+  // End any live recording and release the microphone tracks at once.
+  cancelMicrophone();
+  state.micFailure = null;
   stopSpeaking();
   if (state.pending) {
     state.pending.abort();
@@ -613,6 +938,20 @@ function handleAction(action: string, element: HTMLElement): void {
     case 'coach':
       void submitCoach();
       break;
+    case 'start-recording':
+      void startRecording();
+      break;
+    case 'stop-recording':
+      void stopRecording();
+      break;
+    case 'type-instead':
+      state.micFailure = null;
+      render();
+      requestAnimationFrame(() => {
+        const field = document.getElementById('transcript');
+        if (field) field.focus();
+      });
+      break;
     case 'say-word':
       speakWord(element.dataset.word ?? '', (element.dataset.lang as Lang | undefined) ?? lang());
       break;
@@ -620,6 +959,7 @@ function handleAction(action: string, element: HTMLElement): void {
       state.coach = null;
       state.transcript = '';
       state.errorCode = null;
+      state.micFailure = null;
       go('session');
       break;
     case 'done':
@@ -659,6 +999,10 @@ function bindEvents(): void {
       else hide();
     }
   });
+
+  // Leaving the page must never leave the microphone open.
+  window.addEventListener('pagehide', () => cancelMicrophone());
+  window.addEventListener('beforeunload', () => cancelMicrophone());
 }
 
 export function bootstrap(): void {

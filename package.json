@@ -1,6 +1,6 @@
 {
   "name": "readwith",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Readwith — a patient voice reading coach for adults who never learned to read. Read aloud a sentence; it hears you, helps gently, and never sighs.",
   "license": "MIT",

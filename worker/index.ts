@@ -5,7 +5,7 @@ export interface Env extends CoachEnv {
   ASSETS?: { fetch(request: Request): Promise<Response> };
 }
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {

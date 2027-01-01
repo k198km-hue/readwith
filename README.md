@@ -16,8 +16,8 @@ Built for the **Build the future with the Gemini API: New Year Virtual Hackathon
 
 | Stage | What it is | State |
 | --- | --- | --- |
-| **D1 (this commit)** | Repository, Vite + TypeScript SPA shell, Worker API (`POST /api/coach`) with the official `@google/genai` SDK, fallback chain, rate limit, budget, deterministic word recount, tests, live Gemini smoke test, **deployed live on Cloudflare Workers** | **Done** |
-| D2 | Microphone → 16 kHz mono WAV → Worker → Gemini → coach card loop in a real browser | Next |
+| D1 | Repository, Vite + TypeScript SPA shell, Worker API (`POST /api/coach`) with the official `@google/genai` SDK, fallback chain, rate limit, budget, deterministic word recount, tests, live Gemini smoke test, **deployed live on Cloudflare Workers** | **Done** |
+| **D2 (this commit)** | **Real microphone loop**: big *Read aloud* button → MediaRecorder + Web Audio → 16 kHz mono 16-bit PCM WAV (≤ 40 s, ≤ 1.5 MB) → live `/api/coach` → Gemini → coach card; live waveform + timer; three gentle failure screens (silence · too short · noisy/unclear) in EN · ES · KO; Hide/Esc ends the microphone at once; browser E2E on the live Worker | **Done** |
 | D3 | Full session UX, screenshots, 375 px mobile pass | Planned |
 | D4 | 100-paragraph content bank (5 levels × 5 topics × 4 per level, per language), My words, spaced review | Planned |
 | D5 | Reliability pass, offline/error states, secret scan in CI, privacy page polish | Planned |
@@ -27,11 +27,14 @@ Built for the **Build the future with the Gemini API: New Year Virtual Hackathon
 - **Home**: one big button, language chips (English · Español · 한국어), My words, Privacy.
 - **Hide**: one press (or `Esc`) swaps the whole screen for a neutral *Notes* page and stops speech immediately. Press again to come back.
 - **Level pick**: three lines, no test, no wrong answer.
-- **Session**: the day's sentence is read aloud by browser text-to-speech (normal / slower), then the learner types the words they read.
-- **Coach**: `POST /api/coach` sends the sentence + the typed reading to Gemini (`gemini-3.5-flash-lite` through the official SDK), and returns a schema-forced JSON answer: warm praise, one tip, the words to practise. The **word count and the words to practise are recomputed on the server** — the model is never trusted to score.
+- **Session**: the day's sentence is read aloud by browser text-to-speech (normal / slower), then the learner reads it back — aloud with the microphone, or by typing the words.
+- **Read aloud (D2)**: a large microphone button records with `MediaRecorder` while a Web Audio `AnalyserNode` drives a live waveform and timer (`0:00 / 0:40`). On stop, the clip is decoded (Web Audio), mixed to mono, resampled to 16 kHz, trimmed to the lower of 40 seconds and 1.5 MB, checked locally, and encoded as **16-bit PCM WAV** → `audio: { mimeType: "audio/wav", dataBase64 }` → `POST /api/coach` → coach card. Slow recordings are **auto-stopped at 40 s**.
+- **Gentle retries instead of errors**: a finished clip that is clearly unusable is never sent — it gets a warm, shame-free card with **Try again** and **Type instead**: *silent* (no voice reached the mic), *too short* (under 1 second or server `audio_too_short`), *noisy / unclear* (steady loud background, heavy clipping, or the model heard no words). Permission denied, missing microphone, unsupported browser and decode problems also have their own kind messages. All copy passes the shaming-language filter in EN · ES · KO.
+- **Hide / Esc ends the microphone at once**: a live recording, a pending permission prompt, or a clip being decoded is cancelled — `stream.getTracks().forEach(t => t.stop())` runs and nothing is sent after hiding. Leaving the page (`pagehide` / `beforeunload`) does the same.
+- **Coach**: `POST /api/coach` sends the sentence + the recording (or the typed reading) to Gemini (`gemini-3.5-flash-lite` through the official SDK), and returns a schema-forced JSON answer: warm praise, one tip, the words to practise. The **word count and the words to practise are recomputed on the server** — the model is never trusted to score.
 - **My words** and **progress** live in `localStorage` only. No account, no name, no email.
 
-> Microphone capture (MediaRecorder → WAV) is the D2 milestone. The API already accepts audio today (see `POST /api/coach` below and the live audio smoke test).
+> Typing and Listen remain first-class fallbacks: a learner without a microphone, or who would rather not use one, can still finish a full session.
 
 ---
 
@@ -40,6 +43,7 @@ Built for the **Build the future with the Gemini API: New Year Virtual Hackathon
 ```
 Browser · Cloudflare Worker static assets (Vite + TypeScript, no framework)
   ├─ src/app.ts        screens: home · level · session · coach · done · words · privacy · hidden
+  ├─ src/audio/        recorder.ts (MediaRecorder + AnalyserNode) · wav.ts (mono, 16 kHz, 16-bit WAV, limits) · analysis.ts (silent / too short / noisy)
   ├─ src/tts.ts        speechSynthesis (reads the sentence aloud; nothing leaves the device)
   ├─ src/storage.ts    localStorage only: level, words, days read, streak
   ├─ src/api.ts        POST /api/coach
@@ -84,7 +88,7 @@ Checks:
 ```bash
 npm run typecheck        # tsc --noEmit
 npm run validate:content # paragraph bank rules
-npm test                 # 79 unit tests (no network, no key)
+npm test                 # 104 unit tests (no network, no key)
 npm run scan:secrets     # fails on API keys / tokens / private keys in the repo
 npm run build            # tsc + vite build → dist/
 ```
@@ -194,8 +198,25 @@ Measured free-tier limits (AI Studio, 2027-01-01): `gemini-3.5-flash-lite` and `
 - No account, no name, no email, no analytics.
 - What the learner types and their progress are stored in `localStorage` on their device only, and can be deleted with one button.
 - Recordings are not stored. Audio answers are not cached.
-- `Hide` (or `Esc`) swaps the screen for a neutral *Notes* page, stops speech, aborts any in-flight request, and keeps the neutral page across a reload until the learner returns.
-- The `Content-Security-Policy` in `public/_headers` allows only same-origin scripts and styles.
+- `Hide` (or `Esc`) swaps the screen for a neutral *Notes* page, stops speech, **stops any microphone recording and releases the audio tracks immediately**, aborts any in-flight request, and keeps the neutral page across a reload until the learner returns.
+- The `Content-Security-Policy` in `public/_headers` allows only same-origin scripts and styles; `Permissions-Policy` is `microphone=(self)`, so the microphone is only available to this origin and never embedded frames.
+
+### The microphone pipeline (D2)
+
+```
+getUserMedia({ audio: { channelCount: 1 } })
+  → MediaRecorder (webm/opus · mp4/aac · ogg/opus, whichever the browser supports)
+     + AudioContext AnalyserNode → live waveform + timer (0:00 / 0:40), auto-stop at 40 s
+  → on stop: OfflineAudioContext(1, 1, 16000).decodeAudioData(blob)
+  → mixToMono → resampleTo16k → limitSamples (min(40 s, 1.5 MB − 44 B)) → analyzeAudio
+  → encodeWav (16 kHz · mono · 16-bit PCM, 44-byte header) → base64
+  → POST /api/coach { targetId, audio: { mimeType: "audio/wav", dataBase64 }, lang, level?, recentWords? }
+```
+
+- A 40-second clip is 640,000 samples = **1,280,044 bytes** (under the 1.5 MB ceiling and under the Worker's 2.4 MB body cap once base64-encoded).
+- Local pre-checks (`classifyAttempt`) are deliberately forgiving and only stop clips that clearly cannot be read: under 1.0 s → *too short*; near-zero peak / almost no active frames → *silent*; heavy clipping or steady loud noise with no rise and fall (noise floor ≥ 0.03, p90/p10 < 1.8, ≥ 90 % active frames) → *unclear*. Anything that might be a voice is sent to Gemini; a 200 reply with an empty `heard_text` is shown as the *unclear* retry card, not as an empty coach card.
+- Server error mapping: `audio_too_short` → *too short*; `unsupported_audio` / `payload_too_large` → *recording didn’t come through* (with the same retry / type fallback); `rate_limited` / `coach_resting` / `offline` keep their existing honest messages.
+- `tests/wav.test.ts`, `tests/analysis.test.ts` and `tests/i18n.test.ts` cover the header, rounding, resampling, 40 s / 1.5 MB limits, base64, the three verdicts and that no failure copy contains shaming language in any of the three languages.
 
 ---
 
@@ -235,10 +256,10 @@ npm run build && wrangler deploy             # Worker + static assets → https:
 content/paragraphs.json     seed paragraph bank (16)
 shared/                     types + deterministic alignment (used by app, worker, tests)
 worker/                     Cloudflare Worker: coach.ts · gemini.ts · evaluate.ts · models.ts · limits.ts · catalog.ts · index.ts
-src/                        Vite SPA: app.ts · i18n.ts · tts.ts · storage.ts · api.ts · content.ts · styles.css
+src/                        Vite SPA: app.ts · i18n.ts · tts.ts · storage.ts · api.ts · content.ts · styles.css · audio/{recorder,wav,analysis}.ts
 public/                     favicon.svg · _headers (CSP + security headers)
 scripts/                    validate-content.mjs · scan-secrets.mjs
-tests/                      alignment · evaluate · coach · index · content · smoke.live
+tests/                      alignment · evaluate · coach · index · content · wav · analysis · i18n · smoke.live
 .github/workflows/ci.yml    typecheck → content → tests → secret scan → build
 ```
 
