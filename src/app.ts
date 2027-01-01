@@ -1,5 +1,5 @@
-import { LEVELS, TOPICS, type CoachSuccess, type Lang, type Level, type Paragraph, type Topic, type TopicFilter } from '../shared/types';
-import { CoachError, requestCoach } from './api';
+import { LEVELS, TOPICS, type CoachSuccess, type Lang, type Level, type Paragraph, type SnapSuccess, type Topic, type TopicFilter } from '../shared/types';
+import { CoachError, requestCoach, requestSnap } from './api';
 import { PARAGRAPHS, pickParagraph, positionOf, stepParagraph, topicCount } from './content';
 import { SPEECH_LANG, t } from './i18n';
 import {
@@ -23,11 +23,27 @@ import { speak, stopSpeaking } from './tts';
 import { classifyAttempt, type AttemptFailure } from './audio/analysis';
 import { MAX_RECORD_SECONDS, uint8ToBase64 } from './audio/wav';
 import { MicError, VoiceRecorder, type MicFailureCode, type RecordingOutcome } from './audio/recorder';
+import { prepareSnapImage, SnapPrepError } from './snap';
 
-type Screen = 'home' | 'level' | 'setup' | 'session' | 'coach' | 'done' | 'words' | 'privacy';
+type Screen = 'home' | 'level' | 'setup' | 'session' | 'coach' | 'done' | 'words' | 'privacy' | 'snap';
 type WordsFilter = Lang | 'all';
 type MicPhase = 'idle' | 'requesting' | 'recording' | 'processing';
 type MicFailure = AttemptFailure | MicFailureCode | 'unsupported';
+
+/** D6 — the "Snap a sign / label" screen state (photo preview lives in memory only). */
+interface SnapState {
+  phase: 'idle' | 'loading' | 'result' | 'error';
+  /** Object URL of the resized JPEG preview; revoked on Hide/Esc/leave/anew. */
+  previewUrl: string | null;
+  result: SnapSuccess | null;
+  errorCode: string | null;
+  /** Lower-cased words saved to My words from this photo. */
+  savedWords: string[];
+}
+
+function emptySnap(): SnapState {
+  return { phase: 'idle', previewUrl: null, result: null, errorCode: null, savedWords: [] };
+}
 
 const WAVE_BAR_COUNT = 20;
 
@@ -64,6 +80,7 @@ interface AppState {
   wordsFilter: WordsFilter;
   /** Words newly added to My words during this session (shown on the done card). */
   sessionAddedWords: string[];
+  snap: SnapState;
 }
 
 let recorder: VoiceRecorder | null = null;
@@ -96,6 +113,7 @@ function initialState(): AppState {
     setupReturn: 'home',
     wordsFilter: 'all',
     sessionAddedWords: [],
+    snap: emptySnap(),
   };
 }
 
@@ -152,6 +170,8 @@ const ICON = {
     '<svg class="icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M9.5 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   trash:
     '<svg class="icon icon-small" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10 10.5v5.5M14 10.5v5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  camera:
+    '<svg class="icon" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" focusable="false"><path d="M4 8.5A2.5 2.5 0 016.5 6h1.6l1.2-1.8h5.4L15.9 6h1.6A2.5 2.5 0 0120 8.5v8A2.5 2.5 0 0117.5 19h-11A2.5 2.5 0 014 16.5v-8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12.5" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
 };
 
 function errorText(code: string): string {
@@ -194,6 +214,10 @@ function renderHome(): string {
       <button type="button" class="btn btn-primary btn-jumbo" data-action="start">
         ${ICON.play}
         <span>${esc(p.level ? t(l, 'continueReading') : t(l, 'startReading'))}</span>
+      </button>
+      <button type="button" class="btn btn-snap" data-action="snap">
+        ${ICON.camera}
+        <span>${esc(t(l, 'snapButton'))}</span>
       </button>
       <button type="button" class="choice-btn" data-action="setup" aria-label="${esc(t(l, 'chooseSettings'))}: ${esc(choice)}">
         <span class="choice-label">${esc(choice)}</span>
@@ -566,6 +590,121 @@ function renderPrivacy(): string {
     </section>`;
 }
 
+function snapErrorCopy(code: string): { title: string | null; body: string } {
+  const l = lang();
+  switch (code) {
+    case 'prep_unsupported_type':
+    case 'unsupported_image':
+      return { title: t(l, 'snapErrTypeTitle'), body: t(l, 'snapErrTypeBody') };
+    case 'prep_too_large':
+    case 'payload_too_large':
+      return { title: t(l, 'snapErrLargeTitle'), body: t(l, 'snapErrLargeBody') };
+    case 'rate_limited':
+      return { title: null, body: t(l, 'errRateLimited') };
+    case 'snap_resting':
+    case 'coach_resting':
+      return { title: null, body: t(l, 'errResting') };
+    case 'snap_unconfigured':
+    case 'coach_unconfigured':
+      return { title: null, body: t(l, 'errUnconfigured') };
+    case 'offline':
+      return { title: null, body: t(l, 'errOffline') };
+    default:
+      return { title: t(l, 'snapErrDecodeTitle'), body: t(l, 'snapErrDecodeBody') };
+  }
+}
+
+function snapWordAlreadySaved(word: string): boolean {
+  const key = word.trim().toLowerCase();
+  return state.snap.savedWords.includes(key) || state.progress.words.some((w) => w.word.toLowerCase() === key && w.lang === lang());
+}
+
+function renderSnap(): string {
+  const l = lang();
+  const s = state.snap;
+  const preview = s.previewUrl
+    ? `<img class="snap-preview" src="${esc(s.previewUrl)}" alt="${esc(t(l, 'snapPhotoAlt'))}" />`
+    : '';
+  let body = '';
+  if (s.phase === 'idle') {
+    body = `
+      <div class="snap-idle">
+        <button type="button" class="btn btn-primary btn-jumbo btn-snap-take" data-action="snap-choose">
+          ${ICON.camera}
+          <span>${esc(t(l, 'snapTake'))}</span>
+        </button>
+        <p class="muted center">${esc(t(l, 'snapTakeSub'))}</p>
+        <p class="mic-privacy center">${esc(t(l, 'snapPrivacy'))}</p>
+      </div>`;
+  } else if (s.phase === 'loading') {
+    body = `
+      <div class="snap-stage" role="status" aria-live="polite">
+        ${preview}
+        <p class="snap-status"><span class="spinner" aria-hidden="true"></span><span>${esc(t(l, 'snapReading'))}</span></p>
+      </div>
+      <button type="button" class="btn btn-ghost btn-wide" data-action="snap-cancel">${esc(t(l, 'snapCancel'))}</button>`;
+  } else if (s.phase === 'result' && s.result) {
+    const result = s.result;
+    const words = result.words;
+    body = `
+      <div class="snap-stage">
+        ${preview}
+        <p class="eyebrow">${esc(t(l, 'snapSummaryLabel'))}</p>
+        <p class="snap-summary">${esc(result.summary)}</p>
+      </div>
+      ${
+        words.length > 0
+          ? `<section class="snap-words" aria-labelledby="snap-words-title">
+        <h2 id="snap-words-title" class="card-title">${esc(t(l, 'snapWordsTitle'))}</h2>
+        <p class="muted">${esc(t(l, 'snapWordsHint'))}</p>
+        <ul class="snap-word-list">
+          ${words
+            .map((w) => {
+              const saved = snapWordAlreadySaved(w.word);
+              return `<li class="snap-word-card">
+            <div class="snap-word-top">
+              <button type="button" class="word-chip snap-word-say" data-action="say-word" data-word="${esc(w.word)}" data-lang="${l}" aria-label="${esc(t(l, 'snapSayAria', { word: w.word }))}">${esc(w.word)}${ICON.word}</button>
+              <button type="button" class="snap-save${saved ? ' is-saved' : ''}" data-action="snap-save" data-word="${esc(w.word)}" aria-pressed="${saved}"${saved ? ' disabled' : ''}>${saved ? `✓ ${esc(t(l, 'snapSaved'))}` : esc(t(l, 'snapSave'))}</button>
+            </div>
+            <p class="snap-meaning">${esc(w.meaning_simple)}</p>
+            ${w.example_short ? `<p class="snap-example">“${esc(w.example_short)}”</p>` : ''}
+          </li>`;
+            })
+            .join('')}
+        </ul>
+      </section>`
+          : `<div class="notice snap-none" role="status">
+        <p class="snap-none-title">${esc(t(l, 'snapNoneTitle'))}</p>
+        <p class="snap-none-body">${esc(t(l, 'snapNoneBody'))}</p>
+      </div>`
+      }
+      <p class="ai-notice">${esc(result.disclaimer)}</p>
+      <div class="actions">
+        <button type="button" class="btn btn-primary btn-wide" data-action="snap-another">${esc(t(l, 'snapAnother'))}</button>
+        <button type="button" class="btn btn-ghost btn-wide" data-action="home">${esc(t(l, 'backHome'))}</button>
+      </div>`;
+  } else if (s.phase === 'error') {
+    const copy = snapErrorCopy(s.errorCode ?? 'internal_error');
+    body = `
+      <div class="mic-fail" role="alert">
+        ${copy.title ? `<h2 class="mic-fail-title">${esc(copy.title)}</h2>` : ''}
+        <p class="mic-fail-body">${esc(copy.body)}</p>
+        <div class="mic-fail-actions">
+          <button type="button" class="btn btn-primary btn-small" data-action="snap-another">${esc(t(l, 'snapAnother'))}</button>
+          <button type="button" class="btn btn-ghost btn-small" data-action="home">${esc(t(l, 'backHome'))}</button>
+        </div>
+      </div>`;
+  }
+  return `
+    <section class="screen screen-snap" aria-labelledby="snap-title">
+      <button type="button" class="btn-back" data-action="home" aria-label="${esc(t(l, 'back'))}">${ICON.arrowLeft}</button>
+      <h1 id="snap-title" class="screen-title">${esc(t(l, 'snapTitle'))}</h1>
+      <p class="lead">${esc(t(l, 'snapLead'))}</p>
+      <input type="file" id="snap-file" class="sr-only" accept="image/*" capture="environment" aria-label="${esc(t(l, 'snapTake'))}" />
+      ${body}
+    </section>`;
+}
+
 function renderHidden(): string {
   const l = lang();
   return `
@@ -600,6 +739,8 @@ function screenHtml(): string {
       return renderWords();
     case 'privacy':
       return renderPrivacy();
+    case 'snap':
+      return renderSnap();
   }
 }
 
@@ -650,6 +791,91 @@ function selectorFor(attr: 'word-practice' | 'words-filter' | 'set-level' | 'set
   return `[data-action="${attr}"][data-${attr === 'word-practice' ? 'word' : attr === 'words-filter' ? 'filter' : attr === 'set-level' ? 'level' : 'topic'}="${CSS.escape(value)}"]`;
 }
 
+// ------------------------------------------------------------ snap (D6)
+
+/** Bumped whenever the snap screen is reset, so late async results are thrown away. */
+let snapToken = 0;
+
+function revokeSnapPreview(): void {
+  if (state.snap.previewUrl) {
+    try {
+      URL.revokeObjectURL(state.snap.previewUrl);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+/** Stop any photo request, discard the preview image and clear the snap screen. */
+function discardSnap(): void {
+  snapToken += 1;
+  if (state.pending) {
+    state.pending.abort();
+    state.pending = null;
+  }
+  state.loading = false;
+  revokeSnapPreview();
+  state.snap = emptySnap();
+}
+
+async function handleSnapFile(file: File): Promise<void> {
+  if (state.screen !== 'snap') return;
+  discardSnap();
+  const token = snapToken;
+  state.snap = { ...emptySnap(), phase: 'loading' };
+  render();
+
+  // 1. resize on a canvas (≤1024 px, JPEG 0.78) — the original file is never kept.
+  let prepared: Awaited<ReturnType<typeof prepareSnapImage>>;
+  try {
+    prepared = await prepareSnapImage(file);
+  } catch (error) {
+    if (token !== snapToken || state.screen !== 'snap' || state.hidden) return;
+    const code = error instanceof SnapPrepError ? error.code : 'decode_failed';
+    state.snap = { ...emptySnap(), phase: 'error', errorCode: `prep_${code}` };
+    render(true);
+    return;
+  }
+  if (token !== snapToken || state.screen !== 'snap' || state.hidden) {
+    try {
+      URL.revokeObjectURL(prepared.previewUrl);
+    } catch {
+      // ignore
+    }
+    return;
+  }
+  state.snap.previewUrl = prepared.previewUrl;
+  render();
+
+  // 2. one request; Hide/Esc aborts it and drops the preview at once.
+  const controller = new AbortController();
+  state.pending = controller;
+  try {
+    const result = await requestSnap(
+      { image: { mimeType: prepared.mimeType, dataBase64: prepared.dataBase64 }, lang: lang() },
+      controller.signal,
+    );
+    if (state.pending !== controller || token !== snapToken) return;
+    state.pending = null;
+    state.snap.phase = 'result';
+    state.snap.result = result;
+    state.snap.errorCode = null;
+    render(true);
+  } catch (error) {
+    if (state.pending !== controller || token !== snapToken) return;
+    state.pending = null;
+    if (error instanceof Error && error.name === 'AbortError') return;
+    // The photo did not lead to an answer: let the preview go as well.
+    revokeSnapPreview();
+    state.snap = {
+      ...emptySnap(),
+      phase: 'error',
+      errorCode: error instanceof CoachError ? error.code : 'internal_error',
+    };
+    render(true);
+  }
+}
+
 // ------------------------------------------------------------------ actions
 
 function go(screen: Screen): void {
@@ -661,6 +887,7 @@ function go(screen: Screen): void {
     state.pending = null;
     state.loading = false;
   }
+  if (state.screen === 'snap' || screen === 'snap') discardSnap();
   state.screen = screen;
   render(true);
 }
@@ -1039,6 +1266,7 @@ function clearAll(): void {
   state.micFailure = null;
   state.wordsFilter = 'all';
   state.sessionAddedWords = [];
+  discardSnap();
   go('home');
 }
 
@@ -1056,6 +1284,8 @@ function hide(): void {
     state.pending = null;
     state.loading = false;
   }
+  // A photo, its preview and any photo request end with the hidden screen.
+  discardSnap();
   try {
     sessionStorage.setItem(HIDE_KEY, '1');
   } catch {
@@ -1098,6 +1328,36 @@ function handleAction(action: string, element: HTMLElement): void {
     case 'privacy':
       go('privacy');
       break;
+    case 'snap':
+      go('snap');
+      break;
+    case 'snap-choose': {
+      const input = document.getElementById('snap-file') as HTMLInputElement | null;
+      if (input) input.click();
+      break;
+    }
+    case 'snap-cancel':
+      discardSnap();
+      keepFocus('[data-action="snap-choose"]');
+      render();
+      break;
+    case 'snap-another':
+      discardSnap();
+      keepFocus('[data-action="snap-choose"]');
+      render();
+      break;
+    case 'snap-save': {
+      const word = element.dataset.word ?? '';
+      if (!word || !state.snap.result) break;
+      const key = word.trim().toLowerCase();
+      addWords(state.progress, [word], lang());
+      saveProgress(state.progress);
+      if (!state.snap.savedWords.includes(key)) state.snap.savedWords = [...state.snap.savedWords, key];
+      // The Save button is now disabled; keep the keyboard on the word itself.
+      keepFocus(`[data-action="say-word"][data-word="${CSS.escape(word)}"]`);
+      render();
+      break;
+    }
     case 'set-lang': {
       const next = element.dataset.lang as Lang | undefined;
       if (next && LANG_ORDER.includes(next)) {
@@ -1265,6 +1525,15 @@ function bindEvents(): void {
     if (target && target.id === 'transcript') {
       state.transcript = target.value;
     }
+  });
+
+  app.addEventListener('change', (event) => {
+    const target = event.target as HTMLInputElement | null;
+    if (!target || target.id !== 'snap-file') return;
+    const file = target.files && target.files[0] ? target.files[0] : null;
+    // Clear the picker so choosing the same photo again fires change again.
+    target.value = '';
+    if (file) void handleSnapFile(file);
   });
 
   window.addEventListener('keydown', (event) => {

@@ -177,4 +177,53 @@ describe('i18n — microphone and failure copy in EN · ES · KO', () => {
       }
     }
   });
+
+  it('translates the whole Snap a sign / label screen in EN · ES · KO, never shaming', () => {
+    const snapKeys: readonly MessageKey[] = [
+      'snapButton',
+      'snapTitle',
+      'snapLead',
+      'snapTake',
+      'snapTakeSub',
+      'snapPrivacy',
+      'snapPhotoAlt',
+      'snapReading',
+      'snapCancel',
+      'snapSummaryLabel',
+      'snapWordsTitle',
+      'snapWordsHint',
+      'snapSayAria',
+      'snapSave',
+      'snapSaved',
+      'snapNoneTitle',
+      'snapNoneBody',
+      'snapAnother',
+      'snapErrTypeTitle',
+      'snapErrTypeBody',
+      'snapErrLargeTitle',
+      'snapErrLargeBody',
+      'snapErrDecodeTitle',
+      'snapErrDecodeBody',
+      'snapErrGenericTitle',
+      'snapErrGenericBody',
+    ];
+    for (const lang of LANGS) {
+      for (const key of snapKeys) {
+        const value = t(lang, key);
+        expect(value.trim().length, `${lang}:${key}`).toBeGreaterThan(0);
+        expect(value, `${lang}:${key}`).not.toContain('undefined');
+        expect(hasShamingLanguage(value), `${lang}:${key} → ${value}`).toBe(false);
+      }
+    }
+    for (const key of ['snapButton', 'snapTitle', 'snapTake', 'snapSave', 'snapNoneTitle', 'snapAnother'] as const) {
+      expect(t('ko', key), `ko:${key}`).toMatch(/[가-힣]/);
+      expect(t('ko', key), `ko:${key}`).not.toBe(t('en', key));
+      expect(t('es', key), `es:${key}`).not.toBe(t('en', key));
+    }
+    // The word-hearing label keeps its {word} placeholder in every language.
+    for (const lang of LANGS) {
+      expect(t(lang, 'snapSayAria')).toContain('{word}');
+    }
+    expect(t('en', 'snapSayAria', { word: 'renewal' })).toContain('renewal');
+  });
 });

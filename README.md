@@ -18,7 +18,8 @@ Built for the **Build the future with the Gemini API: New Year Virtual Hackathon
 | --- | --- | --- |
 | D1 | Repository, Vite + TypeScript SPA shell, Worker API (`POST /api/coach`) with the official `@google/genai` SDK, fallback chain, rate limit, budget, deterministic word recount, tests, live Gemini smoke test, **deployed live on Cloudflare Workers** | **Done** |
 | D2 | Real microphone loop: MediaRecorder + Web Audio → 16 kHz mono 16-bit PCM WAV (≤ 40 s, ≤ 1.5 MB) → live `/api/coach` → Gemini → coach card; live waveform + timer; three gentle failure screens (silence · too short · noisy/unclear) in EN · ES · KO; Hide/Esc ends the microphone at once; browser E2E on the live Worker | **Done** |
-| **D3 · D4 (this commit, v0.3.0)** | **Full session UX + the 100-paragraph bank + My words**: level & topic selection (with live counts), previous/next paragraph with position, gentle *three minutes done* card with a verified streak, My words with language filter, slow TTS per word, practise-done and remove — all local; **100 adult paragraphs** (EN 50 · KO 30 · ES 20 across 5 everyday topics and 5 levels), strict content validator, 146 unit tests, accessibility pass at 390 px / 1280 px, live E2E screenshots | **Done** |
+| **D3 · D4 (v0.3.0)** | **Full session UX + the 100-paragraph bank + My words**: level & topic selection (with live counts), previous/next paragraph with position, gentle *three minutes done* card with a verified streak, My words with language filter, slow TTS per word, practise-done and remove — all local; **100 adult paragraphs** (EN 50 · KO 30 · ES 20 across 5 everyday topics and 5 levels), strict content validator, accessibility pass at 390 px / 1280 px, live E2E screenshots | **Done** |
+| **D6 (this commit, v0.4.0)** | **Multimodal: *Snap a sign / label*** — one photo → one plain summary + up to 6 everyday words (`word · meaning_simple · example_short`) through `POST /api/snap` on Gemini vision; browser canvas resize to ≤ 1024 px / JPEG 0.78 before sending; tap a word for 0.6× TTS, one-tap **Save to My words**; Hide/Esc aborts the request and discards the preview at once; photo never cached, stored or logged; EN · ES · KO; 187 unit tests | **Done** |
 | D5 | Reliability pass, offline/error states, secret scan in CI, privacy page polish | Planned |
 
 ### What works right now
@@ -34,6 +35,7 @@ Built for the **Build the future with the Gemini API: New Year Virtual Hackathon
 - **Read aloud (D2)**: a large microphone button records with `MediaRecorder` while a Web Audio `AnalyserNode` drives a live waveform and timer (`0:00 / 0:40`). On stop, the clip is decoded (Web Audio), mixed to mono, resampled to 16 kHz, trimmed to the lower of 40 seconds and 1.5 MB, checked locally, and encoded as **16-bit PCM WAV** → `audio: { mimeType: "audio/wav", dataBase64 }` → `POST /api/coach` → coach card. Slow recordings are **auto-stopped at 40 s**.
 - **Gentle retries instead of errors**: a finished clip that is clearly unusable is never sent — it gets a warm, shame-free card with **Try again** and **Type instead**: *silent* (no voice reached the mic), *too short* (under 1 second or server `audio_too_short`), *noisy / unclear* (steady loud background, heavy clipping, or the model heard no words). Permission denied, missing microphone, unsupported browser and decode problems also have their own kind messages. All copy passes the shaming-language filter in EN · ES · KO.
 - **Hide / Esc ends the microphone at once**: a live recording, a pending permission prompt, or a clip being decoded is cancelled — `stream.getTracks().forEach(t => t.stop())` runs and nothing is sent after hiding. Leaving the page (`pagehide` / `beforeunload`) does the same.
+- **Snap a sign / label (D6)**: from home, one tap opens the camera (or a photo picker). The browser redraws the photo on a canvas at most 1024 px on its longest edge and encodes it as JPEG 0.78, sends it to `POST /api/snap`, and the worker asks Gemini vision for a schema-forced JSON answer: **one plain sentence** about what the sign/label/letter says, **up to 6 everyday words** copied from the photo (each with a simple meaning and a short example), and a safety line (*not medical, legal or money advice*). Each word is a chip: tap it to hear it slowly (TTS rate **0.6**), and **Save to My words** adds it to the word list in one tap. If the photo has no readable text, a gentle *No words found* card invites a closer photo. **Hide/Esc cancels the request mid-flight, revokes the preview image and clears the screen**; the photo is never cached in KV, never written to `localStorage` and never logged — only counts and timings are logged.
 - **Coach**: `POST /api/coach` sends the sentence + the recording (or the typed reading) to Gemini (`gemini-3.5-flash-lite` through the official SDK), and returns a schema-forced JSON answer: warm praise, one tip, the words to practise. The **word count and the words to practise are recomputed on the server** — the model is never trusted to score.
 - **My words** and **progress** live in `localStorage` only. No account, no name, no email.
 
@@ -45,16 +47,19 @@ Built for the **Build the future with the Gemini API: New Year Virtual Hackathon
 
 ```
 Browser · Cloudflare Worker static assets (Vite + TypeScript, no framework)
-  ├─ src/app.ts        screens: home · level · setup (level & topic) · session · coach · done · words · privacy · hidden
+  ├─ src/app.ts        screens: home · level · setup (level & topic) · session · coach · done · words · privacy · snap · hidden
+  ├─ src/snap.ts       canvas resize (≤1024 px, JPEG 0.78) + base64 for one photo; nothing kept after the answer
   ├─ src/audio/        recorder.ts (MediaRecorder + AnalyserNode) · wav.ts (mono, 16 kHz, 16-bit WAV, limits) · analysis.ts (silent / too short / noisy)
   ├─ src/tts.ts        speechSynthesis (reads the sentence aloud; nothing leaves the device)
   ├─ src/storage.ts    localStorage only: language, level, topic, words (practised, removed), days read, streak
-  ├─ src/api.ts        POST /api/coach
+  ├─ src/api.ts        POST /api/coach · POST /api/snap
   └─ src/i18n.ts       EN · ES · KO copy
           │
           ▼  POST /api/coach  { targetId | targetText, transcript? | audio?, lang, level?, recentWords? }
+          ▼  POST /api/snap   { image: { mimeType, dataBase64 }, lang }
 Cloudflare Worker (worker/)
   ├─ worker/coach.ts     validation → per-IP rate limit → cache → model chain → deterministic post-processing
+  ├─ worker/snap.ts      photo validation (mime + magic bytes + size) → shared rate limit → shared budget → model chain → word/disclaimer clean-up
   ├─ worker/gemini.ts    official @google/genai SDK (responseSchema forced JSON)
   ├─ worker/evaluate.ts  prompt, JSON validation, one repair call, recount + shaming filter
   ├─ worker/models.ts    fallback chain (see below)
@@ -91,7 +96,7 @@ Checks:
 ```bash
 npm run typecheck        # tsc --noEmit
 npm run validate:content # paragraph bank rules
-npm test                 # 146 unit tests (no network, no key)
+npm test                 # 187 unit tests (no network, no key)
 npm run scan:secrets     # fails on API keys / tokens / private keys in the repo
 npm run build            # tsc + vite build → dist/
 ```
@@ -161,7 +166,64 @@ Every error is `{ "error": { "code", "message", "retry_after_seconds?" } }`.
 | 503 | `coach_resting` | Daily budget spent or every model is busy/unavailable |
 | 503 | `coach_unconfigured` | `GEMINI_API_KEY` is not set on the server |
 
-Other routes: `GET /api/health` → `{ ok, service, version, kv, coach_configured }`.
+Other routes: `GET /api/health` → `{ ok, service, version, kv, coach_configured, snap_configured }`.
+
+---
+
+## API — `POST /api/snap` (D6 · photo → words)
+
+One photo in, a plain summary and up to six everyday words out. **All Gemini calls happen on the server.** The photo is sent inline to the model once and is never stored.
+
+### Request
+
+```json
+{
+  "image": { "mimeType": "image/jpeg", "dataBase64": "/9j/4AAQ…" },
+  "lang": "en"
+}
+```
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `image.mimeType` | string | `image/jpeg` · `image/png` · `image/webp`. The first bytes must really match the type (magic-byte check). |
+| `image.dataBase64` | string | Base64 (a `data:…;base64,` prefix is stripped). Decoded size 200 B – 1.5 MB. The app resizes to ≤ 1024 px / JPEG 0.78 first, so a typical photo is 100–400 KB. |
+| `lang` | `en` \| `es` \| `ko` | Language of the summary, meanings and examples. Default `en`. |
+
+### Response `200`
+
+```json
+{
+  "summary": "A housing office letter asks for two missing papers by January 15.",
+  "words": [
+    { "word": "renewal", "meaning_simple": "Starting something again for a new period.", "example_short": "My bus pass renewal is ready." }
+  ],
+  "found": true,
+  "disclaimer": "This is reading help, not medical, legal or money advice.",
+  "meta": { "model": "gemini-3.5-flash-lite", "latency_ms": 1840, "fallbacks": 0 }
+}
+```
+
+- `words` holds at most **6** entries, de-duplicated; `found: false` with `words: []` means the photo had no readable text.
+- The server trims and re-checks every field: shaming language (EN/ES/KO) drops a word, long text is cut, and a `disclaimer` that does not carry the *advice* meaning in the right language is replaced by the server’s own line — the answer always says this is **not medical, legal or money advice**.
+- If the model’s JSON is unusable, one repair call runs on the same model, then the next model in the chain is tried. Every model call (including a repair) counts against the same daily `budget:` key as the coach; the per-IP hourly limit is shared too.
+
+### Errors
+
+| HTTP | `code` | When |
+| --- | --- | --- |
+| 400 | `bad_request` / `invalid_json` | Missing image, bad base64, photo under 200 bytes |
+| 413 | `payload_too_large` | Body > 2.4 MB or photo > 1.5 MB |
+| 415 | `unsupported_image` | MIME type not allowed, or the bytes are not a JPEG/PNG/WebP |
+| 429 | `rate_limited` | More than 30 requests/hour from one IP (`Retry-After` set) |
+| 503 | `snap_resting` | Daily budget spent or every model is busy/unavailable |
+| 503 | `snap_unconfigured` | `GEMINI_API_KEY` is not set on the server |
+
+### Privacy of a photo
+
+- **No cache:** unlike typed coaching answers, a photo answer is never written to KV (there is no `cache:` key for snap at all — a second photo always makes a fresh call).
+- **Not in logs:** the snap log line carries `outcome · model · latency_ms · image_bytes · image_mime · lang · found · words_count · summary_chars` only — never the photo, the summary, the words or the key.
+- **Not on the device:** the preview is an in-memory `blob:` object URL of the resized JPEG, revoked on Hide/Esc, on leaving the screen, on error and on *Snap another*. Nothing about the photo goes into `localStorage`.
+- Saving a word keeps only the word text in `My words` (the same as any other word).
 
 ---
 
@@ -200,8 +262,8 @@ Measured free-tier limits (AI Studio, 2027-01-01): `gemini-3.5-flash-lite` and `
 
 - No account, no name, no email, no analytics.
 - What the learner types and their progress are stored in `localStorage` on their device only, and can be deleted with one button.
-- Recordings are not stored. Audio answers are not cached.
-- `Hide` (or `Esc`) swaps the screen for a neutral *Notes* page, stops speech, **stops any microphone recording and releases the audio tracks immediately**, aborts any in-flight request, and keeps the neutral page across a reload until the learner returns.
+- Recordings are not stored. Audio answers are not cached. **Photos are not stored, not cached and not logged** — only counts and timings.
+- `Hide` (or `Esc`) swaps the screen for a neutral *Notes* page, stops speech, **stops any microphone recording and releases the audio tracks immediately**, aborts any in-flight request (coach or photo), revokes the photo preview, and keeps the neutral page across a reload until the learner returns.
 - The `Content-Security-Policy` in `public/_headers` allows only same-origin scripts and styles; `Permissions-Policy` is `microphone=(self)`, so the microphone is only available to this origin and never embedded frames.
 
 ### The microphone pipeline (D2)

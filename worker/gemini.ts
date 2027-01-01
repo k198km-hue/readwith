@@ -20,10 +20,45 @@ export const COACH_RESPONSE_SCHEMA = {
   propertyOrdering: ['heard_text', 'words_to_practice', 'praise', 'one_tip', 'fluency'],
 } as const;
 
+/**
+ * D6 "Snap a sign / label" schema: one photo → a plain summary, up to six
+ * everyday words, and the safety line. Same rule as the coach: the server
+ * re-checks and trims every field; nothing here is trusted verbatim.
+ */
+export const SNAP_RESPONSE_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    summary: { type: Type.STRING },
+    words: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          word: { type: Type.STRING },
+          meaning_simple: { type: Type.STRING },
+          example_short: { type: Type.STRING },
+        },
+        required: ['word', 'meaning_simple', 'example_short'],
+        propertyOrdering: ['word', 'meaning_simple', 'example_short'],
+      },
+    },
+    disclaimer: { type: Type.STRING },
+  },
+  required: ['summary', 'words', 'disclaimer'],
+  propertyOrdering: ['summary', 'words', 'disclaimer'],
+} as const;
+
+/** Which structured answer the model must produce. */
+export type GenerateTask = 'coach' | 'snap';
+
 export interface GenerateRequest {
   model: string;
   prompt: string;
   audio?: { mimeType: string; dataBase64: string };
+  /** One photo for the snap endpoint (inline only; never uploaded or stored elsewhere). */
+  image?: { mimeType: string; dataBase64: string };
+  /** Defaults to 'coach' so every existing caller keeps its schema. */
+  task?: GenerateTask;
   /** 0 disables thinking (needed for the Hydrogen thinking model). */
   thinkingBudget?: number;
 }
@@ -50,17 +85,21 @@ export function createGeminiGenerator(apiKey: string): GenerateFn {
     },
   });
 
-  return async ({ model, prompt, audio, thinkingBudget }: GenerateRequest): Promise<GenerateResult> => {
+  return async ({ model, prompt, audio, image, task = 'coach', thinkingBudget }: GenerateRequest): Promise<GenerateResult> => {
     const parts: Part[] = [{ text: prompt }];
     if (audio) {
       parts.push({ inlineData: { mimeType: audio.mimeType, data: audio.dataBase64 } });
     }
+    if (image) {
+      parts.push({ inlineData: { mimeType: image.mimeType, data: image.dataBase64 } });
+    }
 
+    const isSnap = task === 'snap';
     const config: GenerateContentConfig = {
       responseMimeType: 'application/json',
-      responseSchema: COACH_RESPONSE_SCHEMA as unknown as GenerateContentConfig['responseSchema'],
+      responseSchema: (isSnap ? SNAP_RESPONSE_SCHEMA : COACH_RESPONSE_SCHEMA) as unknown as GenerateContentConfig['responseSchema'],
       temperature: 0.2,
-      maxOutputTokens: 600,
+      maxOutputTokens: isSnap ? 900 : 600,
     };
     if (thinkingBudget !== undefined) {
       config.thinkingConfig = { thinkingBudget };
